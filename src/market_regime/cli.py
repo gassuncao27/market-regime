@@ -12,6 +12,7 @@ import typer
 from market_regime import __version__
 from market_regime.config import config_hash, load_config
 from market_regime.data.fetcher import FetchResult, fetch_universe
+from market_regime.models.asymmetry import AnalysisSnapshot, AssetSignal, analyze_universe
 
 app = typer.Typer(
     name="radar",
@@ -147,6 +148,151 @@ def fetch(
 
     if all(not r.ok for r in results):
         raise typer.Exit(code=1)
+
+
+def _fmt_pct(val: float | None, signed: bool = False) -> str:
+    if val is None:
+        return "-"
+    return f"{val:+.1%}" if signed else f"{val:.1%}"
+
+
+def _fmt_num(val: float | None, decimals: int = 2) -> str:
+    if val is None:
+        return "-"
+    return f"{val:.{decimals}f}"
+
+
+def _print_analysis_summary(snapshot: AnalysisSnapshot) -> None:
+    m = snapshot.macro
+    typer.echo(
+        f"\nRADAR DE REGIMES v{snapshot.version}  |  Análise Quinzenal ({snapshot.as_of_date})  "
+        f"|  Config: {snapshot.config_hash}"
+    )
+    typer.echo("=" * 102)
+    typer.echo(f"RESUMO: {m.headline}")
+    typer.echo(
+        f"Macro : Estresse {_fmt_pct(m.pct_in_stress)} | Vol Comprimida "
+        f"{_fmt_pct(m.pct_vol_compressed)} | Vol20 média {_fmt_pct(m.avg_vol_20d_tradable)} "
+        f"| Transições(10d): {m.regime_changes_10d_count}"
+    )
+    typer.echo("=" * 102)
+
+    operaveis: list[AssetSignal] = [s for s in snapshot.signals if s.status == "OPERAVEL"]
+    monitorar: list[AssetSignal] = [s for s in snapshot.signals if s.status == "MONITORAR"]
+
+    typer.echo("\n[1] ASSIMETRIAS OPERÁVEIS (ProfitChart)")
+    typer.echo("-" * 102)
+    if not operaveis:
+        typer.echo(
+            "  Nenhuma assimetria estatística validada nesta quinzena — "
+            "manter caixa / postura defensiva."
+        )
+    else:
+        typer.echo(
+            f"{'PROFIT':<9} {'DIR':<6} {'FONTE':<9} {'N':>4} {'MED10':>7} {'P10':>7} "
+            f"{'P90':>7} {'ASSIM':>6} {'Q-FDR':>6} {'PESO':>6} {'INVAL':>9}  REGIME"
+        )
+        typer.echo("-" * 102)
+        for s in sorted(operaveis, key=lambda x: x.q_value or 1.0):
+            h10 = s.horizon_10d
+            typer.echo(
+                f"{s.ticker_profit:<9} {s.direction:<6} {s.data_source:<9} "
+                f"{(h10.n_samples if h10 else 0):>4} "
+                f"{_fmt_pct(h10.net_median if h10 else None, signed=True):>7} "
+                f"{_fmt_pct(h10.p10 if h10 else None, signed=True):>7} "
+                f"{_fmt_pct(h10.p90 if h10 else None, signed=True):>7} "
+                f"{_fmt_num(h10.asymmetry_ratio if h10 else None):>6} "
+                f"{_fmt_num(s.q_value, 3):>6} "
+                f"{_fmt_pct(s.suggested_weight):>6} "
+                f"{_fmt_num(s.invalidation_price, 2):>9}  {s.regime_pt}"
+            )
+
+    typer.echo("\n[2] MONITORAMENTO (Setups em Formação)")
+    typer.echo("-" * 102)
+    if not monitorar:
+        typer.echo("  Nenhum ativo em monitoramento prioritário.")
+    else:
+        typer.echo(
+            f"{'PROFIT':<9} {'FONTE':<9} {'VOL20':>7} {'VPCT':>6} {'P_STR':>6} "
+            f"{'REGIME':<34} MOTIVO"
+        )
+        typer.echo("-" * 102)
+        for s in monitorar:
+            motivo = s.rationale if len(s.rationale) <= 34 else s.rationale[:31] + "..."
+            typer.echo(
+                f"{s.ticker_profit:<9} {s.data_source:<9} {_fmt_pct(s.vol_20d):>7} "
+                f"{_fmt_pct(s.vol_pct):>6} {_fmt_pct(s.stress_prob):>6} "
+                f"{s.regime_pt:<34} {motivo}"
+            )
+
+    typer.echo("-" * 102)
+    typer.echo(
+        f"Totais: {m.total_assets} analisados ({m.tradable_count} ProfitChart, "
+        f"{m.macro_count} macro) | OPERAVEL: {m.operavel_count} | "
+        f"MONITORAR: {m.monitorar_count} | NEUTRO: {m.neutro_count}"
+    )
+    if snapshot.skipped_assets:
+        typer.echo(f"Ignorados: {len(snapshot.skipped_assets)} ativo(s) sem dados suficientes.")
+    typer.echo("")
+
+
+@app.command()
+def analyze(
+    as_of: Annotated[
+        str | None,
+        typer.Option("--as-of", help="Data de corte causal (YYYY-MM-DD). Padrão: último pregão."),
+    ] = None,
+    ticker: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--ticker",
+            "-t",
+            help="Filtra por ID, código ProfitChart ou ticker de dados (pode repetir).",
+        ),
+    ] = None,
+    config_dir: Annotated[
+        Path | None,
+        typer.Option("--config-dir", help="Diretório contendo settings.yaml e universe.yaml."),
+    ] = None,
+    save_features: Annotated[
+        bool,
+        typer.Option(
+            "--save-features/--no-save-features",
+            help="Salva séries de features calculadas em data/processed/.",
+        ),
+    ] = True,
+) -> None:
+    """Executa modelos de regime, assimetria estatística, filtro FDR e vol-target sizing."""
+    base_dir = config_dir.parent if config_dir is not None else Path.cwd()
+    settings, universe = load_config(config_dir)
+
+    snapshot = analyze_universe(
+        settings=settings,
+        universe=universe,
+        base_dir=base_dir,
+        as_of_date=as_of,
+        tickers=ticker,
+        save_features=save_features,
+    )
+    if not snapshot.signals:
+        typer.echo(
+            "Nenhum ativo pôde ser analisado. Execute `radar fetch` primeiro.",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+
+    outputs_dir = settings.resolve_path("outputs_dir", base_dir)
+    outputs_dir.mkdir(parents=True, exist_ok=True)
+    out_file = outputs_dir / f"analysis_{snapshot.as_of_date}.json"
+    tmp_file = out_file.with_suffix(".json.tmp")
+    tmp_file.write_text(
+        json.dumps(snapshot.model_dump(mode="json"), indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    tmp_file.replace(out_file)
+
+    _print_analysis_summary(snapshot)
+    typer.echo(f"Snapshot salvo em: {out_file}")
 
 
 if __name__ == "__main__":

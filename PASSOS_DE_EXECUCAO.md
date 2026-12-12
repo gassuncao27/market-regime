@@ -7,7 +7,7 @@
 ## Visão Geral do Progresso
 
 - [x] **Passo 1:** Fundação do Projeto, Configuração e Pipeline de Dados Líquidos
-- [ ] **Passo 2:** Modelos Parcimoniosos de Volatilidade, Range e Detecção de Regime
+- [x] **Passo 2:** Modelos Parcimoniosos de Volatilidade, Range e Detecção de Regime
 - [ ] **Passo 3:** Motor de Assimetria Estatística, Filtros FDR e Sizing
 - [ ] **Passo 4:** Backtest Walk-Forward de Sanidade e Diagnóstico Quantitativo
 - [ ] **Passo 5:** Relatório Quinzenal Sóbrio (Markdown + PDF/WeasyPrint), Mini Interface Minimalista (`radar ui`) e Automação CLI/Cron
@@ -49,7 +49,7 @@ Estruturar o projeto Python limpo, configurar o universo de ativos líquidos ope
 
 ## Passo 2 — Modelos Parcimoniosos de Volatilidade, Range e Detecção de Regime
 
-**Status:** `[ ] Pendente`
+**Status:** `[x] Concluído`
 
 ### Objetivo
 Implementar as Camadas 1, 2 e 3 da metodologia quantitativa com rigor matemático, parcimônia e garantia automatizada de **zero *look-ahead bias***.
@@ -77,9 +77,9 @@ Implementar as Camadas 1, 2 e 3 da metodologia quantitativa com rigor matemátic
    - Criar teste que executa todo o pipeline de features e regimes em uma série truncada até a data $T$ e novamente na série completa até $T + 30$, afirmando com `assert_frame_equal` que os valores em todas as datas $\le T$ são **numericamente idênticos**.
 
 ### Critérios de Aceitação (Definition of Done)
-- [ ] `pytest tests/test_models.py tests/test_no_lookahead.py` passa 100%.
-- [ ] Teste de causalidade prova matematicamente **zero *look-ahead bias*** em todos os estimadores (incluindo o modelo de 2 estados).
-- [ ] `ruff check src tests` passa sem erros.
+- [x] `pytest tests/test_models.py tests/test_no_lookahead.py` passa 100%.
+- [x] Teste de causalidade prova matematicamente **zero *look-ahead bias*** em todos os estimadores (incluindo o modelo de 2 estados).
+- [x] `ruff check src tests` passa sem erros.
 
 ---
 
@@ -209,3 +209,4 @@ Construir o gerador de relatórios quinzenais (Markdown e PDF com estética edit
 | :--- | :---: | :---: | :--- | :--- |
 | 2026-12-12 | 0 | Concluído | Criação de `PLANO_DO_PROJETO.md` e `PASSOS_DE_EXECUCAO.md` com universo adaptado para ProfitChart (Ações BR, Futuros B3, ETFs/Juros B3 + Macro Global) e mini interface minimalista local (`radar ui`) | N/A |
 | 2026-12-12 | 1 | Concluído | `.gitignore` robusto para repo público, `pyproject.toml`, `config/settings.yaml` e `universe.yaml` (34 ativos), `config.py`, `validator.py`, `fetcher.py` (cache Parquet incremental com detecção de split/provento retroativo + parser CSV ProfitChart) e CLI `radar fetch`. Ajustes empíricos: `ELET3` → `EQTL3` (404 no Yahoo) e `CL=F` → `BZ=F` (Brent sem fechamento negativo). Nota: `IMAB11`/`B5P211`/`IRFM11` possuem janela flat 2022–2025 no Yahoo (recomendado CSV ProfitChart em `data/manual/`). | `pytest tests/test_data.py` (8 passed), `ruff check` (0 erros), `radar fetch` (34 ativos: 27 OK, 7 WARN, 0 ERROR) |
+| 2026-12-12 | 2 | Concluído | Modelos parcimoniosos implementados em `volatility.py` (Yang-Zhang com fallback causal Garman-Klass/Close-to-Close, `vol_ratio`, `vol_pct`), `structure.py` (Kaufman ER, Lo-MacKinlay Variance Ratio, Donchian range, z-score robusto) e `regime.py` (matriz determinística + modelo 2-estados EM + filtro de Hamilton em janela expansiva causal com *label switching guard*). Validado sobre os 34 ativos reais sem `inf`/erros. | `pytest` (22 passed, incluindo 6 testes de zero *look-ahead bias*), `ruff check` (0 erros) |

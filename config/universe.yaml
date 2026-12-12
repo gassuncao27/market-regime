@@ -1,0 +1,324 @@
+# Universo de Ativos Líquidos — Foco ProfitChart (B3) + Macro/Futuros
+#
+# Campos:
+#   id: identificador único (usado em nomes de arquivos Parquet)
+#   ticker_profit: código exato para operação/consulta no ProfitChart
+#   ticker_data: ticker usado na coleta automática (yfinance)
+#   name: descrição curta
+#   asset_class: br_equity | br_future | br_rates | br_etf | commodity_future | macro_context
+#   role: tradable (gera sinais/backtest) | macro_context (somente termômetro macro)
+#   currency: BRL | USD | PTS
+#   is_proxy: true quando ticker_data é proxy do contrato contínuo do ProfitChart
+
+assets:
+  # --- Ações Líquidas Brasil (B3 / ProfitChart) ---
+  - id: PETR4
+    ticker_profit: PETR4
+    ticker_data: PETR4.SA
+    name: Petrobras PN
+    asset_class: br_equity
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: VALE3
+    ticker_profit: VALE3
+    ticker_data: VALE3.SA
+    name: Vale ON
+    asset_class: br_equity
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: ITUB4
+    ticker_profit: ITUB4
+    ticker_data: ITUB4.SA
+    name: Itaú Unibanco PN
+    asset_class: br_equity
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: BBDC4
+    ticker_profit: BBDC4
+    ticker_data: BBDC4.SA
+    name: Bradesco PN
+    asset_class: br_equity
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: BBAS3
+    ticker_profit: BBAS3
+    ticker_data: BBAS3.SA
+    name: Banco do Brasil ON
+    asset_class: br_equity
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: WEGE3
+    ticker_profit: WEGE3
+    ticker_data: WEGE3.SA
+    name: WEG ON
+    asset_class: br_equity
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: B3SA3
+    ticker_profit: B3SA3
+    ticker_data: B3SA3.SA
+    name: B3 ON
+    asset_class: br_equity
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: PRIO3
+    ticker_profit: PRIO3
+    ticker_data: PRIO3.SA
+    name: PRIO ON
+    asset_class: br_equity
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: EQTL3
+    ticker_profit: EQTL3
+    ticker_data: EQTL3.SA
+    name: Equatorial Energia ON
+    asset_class: br_equity
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: SUZB3
+    ticker_profit: SUZB3
+    ticker_data: SUZB3.SA
+    name: Suzano ON
+    asset_class: br_equity
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: RENT3
+    ticker_profit: RENT3
+    ticker_data: RENT3.SA
+    name: Localiza ON
+    asset_class: br_equity
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: ABEV3
+    ticker_profit: ABEV3
+    ticker_data: ABEV3.SA
+    name: Ambev ON
+    asset_class: br_equity
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  # --- Futuros Financeiros B3 (aceitam CSV nativo do ProfitChart em data/manual/<TICKER>.csv) ---
+  - id: WINFUT
+    ticker_profit: WINFUT
+    ticker_data: "^BVSP"
+    name: Mini Índice Bovespa Futuro (Proxy IBOV)
+    asset_class: br_future
+    role: tradable
+    currency: PTS
+    is_proxy: true
+
+  - id: WDOFUT
+    ticker_profit: WDOFUT
+    ticker_data: "USDBRL=X"
+    name: Mini Dólar Futuro (Proxy USD/BRL)
+    asset_class: br_future
+    role: tradable
+    currency: BRL
+    is_proxy: true
+
+  - id: WSPFUT
+    ticker_profit: WSPFUT
+    ticker_data: "ES=F"
+    name: Mini S&P 500 Futuro B3 (Proxy E-Mini ES)
+    asset_class: br_future
+    role: tradable
+    currency: USD
+    is_proxy: true
+
+  - id: BITFUT
+    ticker_profit: BITFUT
+    ticker_data: "BTC-USD"
+    name: Futuro de Bitcoin B3 (Proxy BTC/USD)
+    asset_class: br_future
+    role: tradable
+    currency: USD
+    is_proxy: true
+
+  # --- Juros & Inflação Brasil (B3 / Proxies de DI1 e NTN-B) ---
+  - id: IMAB11
+    ticker_profit: IMAB11
+    ticker_data: IMAB11.SA
+    name: ETF IMA-B (Inflação / NTN-B)
+    asset_class: br_rates
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: B5P211
+    ticker_profit: B5P211
+    ticker_data: B5P211.SA
+    name: ETF IMA-B 5 P2 (NTN-B Curta)
+    asset_class: br_rates
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: IRFM11
+    ticker_profit: IRFM11
+    ticker_data: IRFM11.SA
+    name: ETF IRF-M (Prefixado / Proxy DI1)
+    asset_class: br_rates
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  # --- ETFs de Índice & Macro na B3 (ProfitChart) ---
+  - id: BOVA11
+    ticker_profit: BOVA11
+    ticker_data: BOVA11.SA
+    name: ETF Ibovespa B3
+    asset_class: br_etf
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: SMAL11
+    ticker_profit: SMAL11
+    ticker_data: SMAL11.SA
+    name: ETF Small Caps Brasil
+    asset_class: br_etf
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: IVVB11
+    ticker_profit: IVVB11
+    ticker_data: IVVB11.SA
+    name: ETF S&P 500 em BRL
+    asset_class: br_etf
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: NASD11
+    ticker_profit: NASD11
+    ticker_data: NASD11.SA
+    name: ETF Nasdaq 100 em BRL
+    asset_class: br_etf
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: GOLD11
+    ticker_profit: GOLD11
+    ticker_data: GOLD11.SA
+    name: ETF Ouro em BRL
+    asset_class: br_etf
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  # --- Futuros de Commodities B3 (Proxies internacionais ou CSV ProfitChart) ---
+  - id: CCMFUT
+    ticker_profit: CCMFUT
+    ticker_data: "ZC=F"
+    name: Milho Futuro B3 (Proxy Corn CME)
+    asset_class: commodity_future
+    role: tradable
+    currency: USD
+    is_proxy: true
+
+  - id: ICFFUT
+    ticker_profit: ICFFUT
+    ticker_data: "KC=F"
+    name: Café Arábica Futuro B3 (Proxy Coffee ICE)
+    asset_class: commodity_future
+    role: tradable
+    currency: USD
+    is_proxy: true
+
+  - id: SJC
+    ticker_profit: SJC
+    ticker_data: "ZS=F"
+    name: Soja Futuro B3 (Proxy Soybeans CME)
+    asset_class: commodity_future
+    role: tradable
+    currency: USD
+    is_proxy: true
+
+  # --- Contexto Macro Global (Somente Leitura / Termômetro Sistêmico) ---
+  - id: VIX
+    ticker_profit: VIX
+    ticker_data: "^VIX"
+    name: CBOE Volatility Index (VIX)
+    asset_class: macro_context
+    role: macro_context
+    currency: PTS
+    is_proxy: false
+
+  - id: US10Y
+    ticker_profit: US10Y
+    ticker_data: "^TNX"
+    name: US Treasury 10Y Yield
+    asset_class: macro_context
+    role: macro_context
+    currency: PTS
+    is_proxy: false
+
+  - id: DXY
+    ticker_profit: DXY
+    ticker_data: "DX-Y.NYB"
+    name: US Dollar Index (DXY)
+    asset_class: macro_context
+    role: macro_context
+    currency: PTS
+    is_proxy: false
+
+  - id: BRENT
+    ticker_profit: BRENT
+    ticker_data: "BZ=F"
+    name: Petróleo Brent Futuro
+    asset_class: macro_context
+    role: macro_context
+    currency: USD
+    is_proxy: false
+
+  - id: GOLD_USD
+    ticker_profit: GOLD_USD
+    ticker_data: "GC=F"
+    name: Ouro Futuro USD
+    asset_class: macro_context
+    role: macro_context
+    currency: USD
+    is_proxy: false
+
+  - id: HYG
+    ticker_profit: HYG
+    ticker_data: HYG
+    name: US High Yield Credit ETF
+    asset_class: macro_context
+    role: macro_context
+    currency: USD
+    is_proxy: false
+
+  - id: EWZ
+    ticker_profit: EWZ
+    ticker_data: EWZ
+    name: iShares MSCI Brazil ETF (USD)
+    asset_class: macro_context
+    role: macro_context
+    currency: USD
+    is_proxy: false

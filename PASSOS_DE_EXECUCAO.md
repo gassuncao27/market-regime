@@ -6,7 +6,7 @@
 
 ## Visão Geral do Progresso
 
-- [ ] **Passo 1:** Fundação do Projeto, Configuração e Pipeline de Dados Líquidos
+- [x] **Passo 1:** Fundação do Projeto, Configuração e Pipeline de Dados Líquidos
 - [ ] **Passo 2:** Modelos Parcimoniosos de Volatilidade, Range e Detecção de Regime
 - [ ] **Passo 3:** Motor de Assimetria Estatística, Filtros FDR e Sizing
 - [ ] **Passo 4:** Backtest Walk-Forward de Sanidade e Diagnóstico Quantitativo
@@ -16,7 +16,7 @@
 
 ## Passo 1 — Fundação do Projeto, Configuração e Pipeline de Dados Líquidos
 
-**Status:** `[ ] Pendente`
+**Status:** `[x] Concluído`
 
 ### Objetivo
 Estruturar o projeto Python limpo, configurar o universo de ativos líquidos operáveis no **ProfitChart (B3)** + referências macro/futuros e construir uma camada de coleta (`yfinance` + suporte opcional a CSV exportado do ProfitChart), validação e cache local incremental em Parquet, acessível via CLI.
@@ -41,9 +41,9 @@ Estruturar o projeto Python limpo, configurar o universo de ativos líquidos ope
 5. Implementar testes unitários com dados sintéticos/mockados para `config.py`, `validator.py`, parser CSV ProfitChart e lógica de cache incremental do `fetcher.py` (sem depender de internet para rodar `pytest`).
 
 ### Critérios de Aceitação (Definition of Done)
-- [ ] `pytest tests/test_data.py` passa 100% offline.
-- [ ] `ruff check src tests` passa sem erros.
-- [ ] Execução real de `radar fetch` baixa e armazena o cache Parquet em `data/raw/` para o universo configurado e exibe tabela limpa de status/qualidade no terminal.
+- [x] `pytest tests/test_data.py` passa 100% offline.
+- [x] `ruff check src tests` passa sem erros.
+- [x] Execução real de `radar fetch` baixa e armazena o cache Parquet em `data/raw/` para o universo configurado e exibe tabela limpa de status/qualidade no terminal.
 
 ---
 
@@ -208,3 +208,4 @@ Construir o gerador de relatórios quinzenais (Markdown e PDF com estética edit
 | Data | Passo | Status | Resumo / Decisões Técnicas | Testes |
 | :--- | :---: | :---: | :--- | :--- |
 | 2026-12-12 | 0 | Concluído | Criação de `PLANO_DO_PROJETO.md` e `PASSOS_DE_EXECUCAO.md` com universo adaptado para ProfitChart (Ações BR, Futuros B3, ETFs/Juros B3 + Macro Global) e mini interface minimalista local (`radar ui`) | N/A |
+| 2026-12-12 | 1 | Concluído | `.gitignore` robusto para repo público, `pyproject.toml`, `config/settings.yaml` e `universe.yaml` (34 ativos), `config.py`, `validator.py`, `fetcher.py` (cache Parquet incremental com detecção de split/provento retroativo + parser CSV ProfitChart) e CLI `radar fetch`. Ajustes empíricos: `ELET3` → `EQTL3` (404 no Yahoo) e `CL=F` → `BZ=F` (Brent sem fechamento negativo). Nota: `IMAB11`/`B5P211`/`IRFM11` possuem janela flat 2022–2025 no Yahoo (recomendado CSV ProfitChart em `data/manual/`). | `pytest tests/test_data.py` (8 passed), `ruff check` (0 erros), `radar fetch` (34 ativos: 27 OK, 7 WARN, 0 ERROR) |

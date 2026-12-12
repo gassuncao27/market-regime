@@ -52,12 +52,12 @@ O universo reside em `config/universe.yaml` e é desenhado especificamente para 
 
 | Grupo | Papel (`role`) | Código ProfitChart (Execução B3) | Série de Dados (`ticker_data` / Proxy) | Função no Radar |
 | :--- | :---: | :--- | :--- | :--- |
-| **Ações Líquidas Brasil (B3)** | `tradable` | `PETR4`, `VALE3`, `ITUB4`, `BBDC4`, `BBAS3`, `WEGE3`, `B3SA3`, `PRIO3`, `ELET3`, `SUZB3`, `RENT3`, `ABEV3` | Mesmos códigos com sufixo `.SA` (`PETR4.SA`, `VALE3.SA`, ...) | Ações *blue chips* de maior liquidez da B3 |
+| **Ações Líquidas Brasil (B3)** | `tradable` | `PETR4`, `VALE3`, `ITUB4`, `BBDC4`, `BBAS3`, `WEGE3`, `B3SA3`, `PRIO3`, `EQTL3`, `SUZB3`, `RENT3`, `ABEV3` | Mesmos códigos com sufixo `.SA` (`PETR4.SA`, `VALE3.SA`, ...) | Ações *blue chips* de maior liquidez da B3 |
 | **Futuros Financeiros B3** | `tradable` | `WINFUT` (Mini Índice), `WDOFUT` (Mini Dólar), `WSPFUT` (Mini S&P 500 B3), `BITFUT` (Futuro Bitcoin B3) | `^BVSP` (ou `BOVA11.SA`), `USDBRL=X`, `ES=F` (ou `IVVB11.SA`), `BTC-USD` — *ou CSV contínuo do ProfitChart* | Direcional macro e alavancagem líquida na B3 |
 | **Juros & Inflação Brasil** | `tradable` | `IMAB11`, `B5P211`, `IRFM11` (proxies líquidos de `DI1FUT` / curva NTN-B) | `IMAB11.SA`, `B5P211.SA`, `IRFM11.SA` *(+ suporte a CSV de `DI1`)* | Ciclo de juros reais e nominais Brasil |
 | **ETFs de Índice & Macro na B3** | `tradable` | `BOVA11`, `SMAL11`, `IVVB11`, `NASD11`, `GOLD11` | `BOVA11.SA`, `SMAL11.SA`, `IVVB11.SA`, `NASD11.SA`, `GOLD11.SA` | Exposição limpa a índices BR, EUA e Ouro direto na B3 |
 | **Futuros de Commodities (B3 / Proxies)** | `tradable` | `CCMFUT` (Milho B3), `ICFFUT` (Café Arábica B3), `SJC` (Soja B3), `BGIFUT` (Boi Gordo — via CSV) | `ZC=F`, `KC=F`, `ZS=F` *(alerta explícito de proxy USD/base no relatório; suporta CSV nativo do ProfitChart para série local pura)* | Descorrelação de portfólio via agro/commodities |
-| **Contexto Macro Global** | `macro_context` | *(Somente leitura)* | `^VIX` (Vol EUA), `^TNX` (Treasury 10Y), `DX-Y.NYB` (DXY), `CL=F` (Petróleo WTI), `GC=F` (Ouro Spot/Fut), `HYG` (Crédito High Yield), `EWZ` (Brasil USD) | Termômetro de estresse sistêmico e regime global |
+| **Contexto Macro Global** | `macro_context` | *(Somente leitura)* | `^VIX` (Vol EUA), `^TNX` (Treasury 10Y), `DX-Y.NYB` (DXY), `BZ=F` (Petróleo Brent), `GC=F` (Ouro Spot/Fut), `HYG` (Crédito High Yield), `EWZ` (Brasil USD) | Termômetro de estresse sistêmico e regime global |
 
 > **Regras de Liquidez e Equivalência:**
 > 1. Todo ativo `tradable` deve ter histórico mínimo de **3 anos (~756 pregões)** e alta liquidez diária no ProfitChart (evitar *small caps* ilíquidas ou contratos futuros sem book).

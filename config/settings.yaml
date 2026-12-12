@@ -1,0 +1,81 @@
+# Configuração global do Radar de Regimes de Mercado
+# Nenhum magic number no código: todos os parâmetros vivem aqui.
+
+paths:
+  data_dir: data
+  raw_dir: data/raw
+  manual_dir: data/manual
+  processed_dir: data/processed
+  outputs_dir: data/outputs
+  reports_dir: reports
+
+data:
+  start_date: "2015-01-01"
+  min_history_days: 756          # ~3 anos de pregões
+  max_missing_ratio: 0.05        # Máximo 5% de dias úteis faltantes/nulos
+  max_stale_days: 5              # Alerta se fechar idêntico por >5 pregões seguidos
+  max_abs_daily_return: 0.45     # Alerta de possível erro de split/outlier (>45% em 1 dia)
+  max_data_age_days: 10          # Alerta se último pregão tiver >10 dias corridos de atraso
+  fetch_retries: 3
+  fetch_backoff_seconds: 1.5
+
+volatility:
+  short_window: 10
+  medium_window: 20
+  long_window: 60
+  percentile_window: 252
+  annualization_factor: 252
+  compressed_pct_threshold: 0.15
+  stressed_pct_threshold: 0.85
+  ratio_expansion_threshold: 1.25
+  ratio_contraction_threshold: 0.80
+
+structure:
+  er_short_window: 20
+  er_long_window: 60
+  vr_window: 60
+  vr_horizon: 5
+  donchian_window: 60
+  zscore_window: 60
+  trend_er_threshold: 0.30
+
+regime:
+  min_expanding_obs: 252
+  stress_prob_threshold: 0.60
+  transition_lookback_days: 10
+
+asymmetry:
+  horizons: [10, 20]
+  primary_horizon: 10
+  embargo_days: 20
+  min_event_spacing: 10
+  min_samples: 20
+  max_fdr_q: 0.10
+  min_asymmetry_ratio: 1.30
+  min_net_median: 0.005
+  bootstrap_resamples: 1000
+  random_seed: 42
+  allow_short: true
+
+risk:
+  target_annual_vol: 0.10
+  max_position_weight: 0.25
+  max_portfolio_exposure: 1.00
+  invalidation_vol_multiple: 1.5
+
+costs_bps:
+  br_equity: 15.0
+  br_etf: 10.0
+  br_rates: 8.0
+  br_future: 6.0
+  commodity_future: 12.0
+  default: 15.0
+
+backtest:
+  rebalance_days: 10
+  burn_in_days: 504
+  execution_lag_days: 1
+
+ui:
+  host: "127.0.0.1"
+  port: 8765

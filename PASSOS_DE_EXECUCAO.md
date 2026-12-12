@@ -1,0 +1,210 @@
+# Passos de Execução — Radar de Regimes de Mercado
+
+> **Instrução para Agentes de IA:** Leia [`PLANO_DO_PROJETO.md`](./PLANO_DO_PROJETO.md) e este arquivo antes de executar qualquer tarefa. Trabalhe **um passo por vez** (salvo instrução explícita do usuário). Não avance para o próximo passo sem cumprir todos os **Critérios de Aceitação** do passo atual e atualizar os checkboxes abaixo + a seção de Registro de Progresso ao final.
+
+---
+
+## Visão Geral do Progresso
+
+- [ ] **Passo 1:** Fundação do Projeto, Configuração e Pipeline de Dados Líquidos
+- [ ] **Passo 2:** Modelos Parcimoniosos de Volatilidade, Range e Detecção de Regime
+- [ ] **Passo 3:** Motor de Assimetria Estatística, Filtros FDR e Sizing
+- [ ] **Passo 4:** Backtest Walk-Forward de Sanidade e Diagnóstico Quantitativo
+- [ ] **Passo 5:** Relatório Quinzenal Sóbrio (Markdown + PDF/WeasyPrint), Mini Interface Minimalista (`radar ui`) e Automação CLI/Cron
+
+---
+
+## Passo 1 — Fundação do Projeto, Configuração e Pipeline de Dados Líquidos
+
+**Status:** `[ ] Pendente`
+
+### Objetivo
+Estruturar o projeto Python limpo, configurar o universo de ativos líquidos operáveis no **ProfitChart (B3)** + referências macro/futuros e construir uma camada de coleta (`yfinance` + suporte opcional a CSV exportado do ProfitChart), validação e cache local incremental em Parquet, acessível via CLI.
+
+### Entregáveis (Arquivos)
+- `.gitignore` (ignorar `data/`, `.venv/`, `__pycache__/`, `.pytest_cache/`, `*.pyc`)
+- `pyproject.toml` (dependências mínimas: `pandas`, `numpy`, `scipy`, `pyarrow`, `yfinance`, `pyyaml`, `pydantic`, `typer`, `jinja2`, `weasyprint`, `fastapi`, `uvicorn`, `python-multipart`; dev: `pytest`, `ruff`, `httpx`; entrypoint `radar = "market_regime.cli:app"`)
+- `config/settings.yaml` (parâmetros de janelas, custos por classe — ações/ETFs vs. futuros, vol-target, thresholds, paths)
+- `config/universe.yaml` (universo líquido focado no ProfitChart: Ações BR `.SA`, Futuros Financeiros B3 `WINFUT`/`WDOFUT`/`WSPFUT`/`BITFUT`, Juros/ETFs B3 `IMAB11`/`B5P211`/`IRFM11`/`BOVA11`/`SMAL11`/`IVVB11`/`NASD11`/`GOLD11`, Futuros Commodities `CCMFUT`/`ICFFUT`/`SJC`, e bloco `macro_context` para `^VIX`, `^TNX`, `DX-Y.NYB`, `CL=F`, `GC=F`, `HYG`, `EWZ` — cada ativo com `ticker_profit`, `ticker_data`, `asset_class`, `role`, `is_proxy`)
+- `src/market_regime/__init__.py`
+- `src/market_regime/config.py` (modelos Pydantic carregando e validando ambos os YAMLs + hash determinístico da configuração)
+- `src/market_regime/data/fetcher.py` (download OHLCV via `yfinance` com *retry/backoff*, leitor opcional de CSV exportado do ProfitChart em `data/manual/<ticker_profit>.csv` com prioridade automática quando presente, ajuste de splits/proventos, normalização de índice temporal e cache incremental em `data/raw/<id>.parquet`)
+- `src/market_regime/data/validator.py` (validação de qualidade: histórico mínimo, detecção de nulos, preços estagnados/stale, gaps anômalos, `High < Low`, outliers de retorno diário)
+- `src/market_regime/cli.py` (comando `radar fetch` com flags `--force` e `--ticker` opcional, imprimindo resumo limpo no terminal com código ProfitChart e origem dos dados)
+- `tests/test_data.py`
+
+### Tarefas Técnicas
+1. Criar o ambiente virtual local (`.venv`) e instalar o pacote em modo editável (`pip install -e ".[dev]"`).
+2. Padronizar o schema de todo DataFrame OHLCV salvo em Parquet: índice `DatetimeIndex` ordenado, sem duplicatas, colunas `open`, `high`, `low`, `close`, `adj_close`, `volume` (`float64`).
+3. Suportar importação opcional de CSV diário exportado pelo ProfitChart (`data/manual/<ticker_profit>.csv`, lidando com formato brasileiro `;` e vírgula decimal `,`, além de CSV padrão) para séries contínuas puras da B3 (`WINFUT`, `WDOFUT`, `DI1FUT`, `CCMFUT`, `BGIFUT`).
+4. Garantir falha graciosa (*graceful degradation*): se um ativo falhar no download, registrar o erro no relatório de qualidade sem abortar todo o pipeline.
+5. Implementar testes unitários com dados sintéticos/mockados para `config.py`, `validator.py`, parser CSV ProfitChart e lógica de cache incremental do `fetcher.py` (sem depender de internet para rodar `pytest`).
+
+### Critérios de Aceitação (Definition of Done)
+- [ ] `pytest tests/test_data.py` passa 100% offline.
+- [ ] `ruff check src tests` passa sem erros.
+- [ ] Execução real de `radar fetch` baixa e armazena o cache Parquet em `data/raw/` para o universo configurado e exibe tabela limpa de status/qualidade no terminal.
+
+---
+
+## Passo 2 — Modelos Parcimoniosos de Volatilidade, Range e Detecção de Regime
+
+**Status:** `[ ] Pendente`
+
+### Objetivo
+Implementar as Camadas 1, 2 e 3 da metodologia quantitativa com rigor matemático, parcimônia e garantia automatizada de **zero *look-ahead bias***.
+
+### Entregáveis (Arquivos)
+- `src/market_regime/models/volatility.py`
+- `src/market_regime/models/structure.py`
+- `src/market_regime/models/regime.py`
+- `tests/test_models.py`
+- `tests/test_no_lookahead.py`
+
+### Tarefas Técnicas
+1. **Volatilidade (`volatility.py`):**
+   - Implementar volatilidade anualizada *Close-to-Close* e estimador OHLC **Yang-Zhang** (com fallback automático para **Garman-Klass** ou Close-to-Close caso o ativo não tenha `open/high/low` válidos, como alguns índices/FX).
+   - Calcular `vol_10d`, `vol_20d`, `vol_60d`, `vol_ratio = vol_10d / vol_60d`, e `vol_pct` (percentil rolling de `vol_20d` em janela de 252 pregões, usando exclusivamente passado).
+2. **Estrutura de Range vs. Tendência (`structure.py`):**
+   - Implementar **Kaufman Efficiency Ratio** (`er_20`, `er_60`).
+   - Implementar **Lo-MacKinlay Variance Ratio** rolling (horizonte `q=5` ou `10`, janela `60d`) usando `numpy`/`scipy`.
+   - Implementar posição no range Donchian (`range_pos_60d`) e **Z-Score Robusto** (`z_robust`: distância à mediana móvel de 60d normalizada por MAD/volatilidade).
+3. **Detecção de Regime (`regime.py`):**
+   - Implementar a **Matriz Determinística de Regime**: combina estrutura (`TREND_UP`, `TREND_DOWN`, `RANGE`) × volatilidade (`COMPRESSED`, `NORMAL`, `STRESSED`), gerando `regime_label` claro e legível.
+   - Implementar o **Modelo Probabilístico de 2 Estados (Calmo vs. Estresse)** em `numpy`/`scipy` (Mistura Gaussiana 2-estados / filtro recursivo tipo Markov-Switching sobre retorno padronizado e log-volatilidade), ajustado **estritamente em janela expansiva/rolling causal** (sem vazar dados futuros) e com identificação consistente de rótulo (*label switching guard*: o estado de maior variância é sempre `STRESS`).
+   - Calcular `stress_prob` ($P(\text{Estresse}_t \mid \mathcal{F}_t)$) e flag booleana `regime_changed_10d` (mudança de regime nos últimos 10 pregões).
+4. **Invariante de Causalidade (`tests/test_no_lookahead.py`):**
+   - Criar teste que executa todo o pipeline de features e regimes em uma série truncada até a data $T$ e novamente na série completa até $T + 30$, afirmando com `assert_frame_equal` que os valores em todas as datas $\le T$ são **numericamente idênticos**.
+
+### Critérios de Aceitação (Definition of Done)
+- [ ] `pytest tests/test_models.py tests/test_no_lookahead.py` passa 100%.
+- [ ] Teste de causalidade prova matematicamente **zero *look-ahead bias*** em todos os estimadores (incluindo o modelo de 2 estados).
+- [ ] `ruff check src tests` passa sem erros.
+
+---
+
+## Passo 3 — Motor de Assimetria Estatística, Filtros FDR e Sizing
+
+**Status:** `[ ] Pendente`
+
+### Objetivo
+Transformar os regimes calculados em **sinais acionáveis com evidência estatística real**, controlando falsos positivos via FDR e gerando dimensionamento de posição conservador (*vol-targeting*) + nível de invalidação.
+
+### Entregáveis (Arquivos)
+- `src/market_regime/models/asymmetry.py`
+- Atualização de `src/market_regime/cli.py` (adicionar comando `radar analyze`)
+- `tests/test_asymmetry.py`
+
+### Tarefas Técnicas
+1. **Distribuição Condicional Causal (`asymmetry.py`):**
+   - Para a data de corte $T$ e o regime atual de cada ativo, coletar ocorrências históricas do mesmo regime **com embargo temporal** ($\le T - 20$ pregões) e subamostragem/espaçamento mínimo (ex.: mínimo de 10 pregões entre eventos) para reduzir autocorrelação de janelas sobrepostas.
+   - Calcular para horizontes `10d` (principal/quinzenal) e `20d` (confirmação): `n_samples`, `median_ret`, `mean_ret`, `hit_rate`, `p10`, `p90`, `asymmetry_ratio` (`|p90 / p10|` para long ou `|p10 / p90|` para short), e `net_expectancy` (descontando custo round-trip de `settings.yaml`).
+2. **Testes de Significância e Controle de Falsos Positivos:**
+   - Calcular $p$-valor via teste não-paramétrico (**Mann-Whitney U** ou **Wilcoxon / Bootstrap de blocos** com seed fixa para reprodutibilidade via `scipy.stats`), avaliando se o retorno condicional líquido difere significativamente de zero / do retorno incondicional.
+   - Aplicar correção **Benjamini-Hochberg FDR** (`scipy.stats.false_discovery_control`) exclusivamente sobre o conjunto de ativos `role == "tradable"` (evitando que indicadores `macro_context` distorçam o controle de múltiplos testes), obtendo `q_value`.
+3. **Classificação Acionável e Gestão de Risco:**
+   - Classificar cada ativo `tradable` em `OPERAVEL`, `MONITORAR` ou `NEUTRO` conforme regras transparentes configuradas em `settings.yaml` (`min_samples`, `max_fdr_q`, `min_asymmetry_ratio`, `min_net_median`). Ativos `macro_context` recebem apenas diagnóstico de regime (sem sinal operacional).
+   - Calcular `suggested_weight` (exposição nocional em % do capital — inclusive para futuros) via *vol-targeting* ($\min(\text{peso\_max}, \sigma_{\text{alvo}} / \text{Vol}_{20d})$) e `invalidation_level` (baseado em múltiplo de $\text{Vol}_{10d}$ a partir do último fechamento).
+4. **Snapshot e CLI (`radar analyze`):**
+   - Persistir resultado estruturado em `data/outputs/analysis_YYYY-MM-DD.json` e `data/processed/<ticker>_features.parquet`.
+   - Exibir no terminal um resumo limpo dos sinais `OPERAVEL` e `MONITORAR` (ou mensagem clara de ausência de edge).
+
+### Critérios de Aceitação (Definition of Done)
+- [ ] `pytest tests/test_asymmetry.py` passa 100% (incluindo testes com série sintética de ruído puro provando que o motor classifica como `NEUTRO` e série com assimetria real provando detecção como `OPERAVEL`).
+- [ ] `radar analyze` executa sobre os dados reais baixados no Passo 1 e gera `data/outputs/analysis_YYYY-MM-DD.json` válido.
+- [ ] `ruff check src tests` passa sem erros.
+
+---
+
+## Passo 4 — Backtest Walk-Forward de Sanidade e Diagnóstico Quantitativo
+
+**Status:** `[ ] Pendente`
+
+### Objetivo
+Validar historicamente se as regras do Radar entregam valor econômico real após custos e sem vazamento futuro, fornecendo métricas honestas de desempenho e sensibilidade antes do uso com capital real.
+
+### Entregáveis (Arquivos)
+- `src/market_regime/backtest/walkforward.py`
+- Atualização de `src/market_regime/cli.py` (adicionar comando `radar backtest`)
+- `tests/test_backtest.py`
+
+### Tarefas Técnicas
+1. **Simulador Quinzenal Walk-Forward (`walkforward.py`):**
+   - Operar exclusivamente ativos com `role == "tradable"` (ProfitChart), com rebalanceamento a cada `10` pregões úteis (cadência quinzenal) sobre histórico mínimo configurável (ex.: após *burn-in* de 504 pregões para haver amostra histórica suficiente).
+   - **Execução realista:** sinal calculado com dados até o fechamento de $D$; entrada executada em $D+1$ (fechamento ou abertura, configurável) com desconto explícito de custo transacional proporcional ao *turnover* (`cost_bps` por classe de ativo em `settings.yaml`).
+   - Posição alocada conforme *vol-targeting* nocional do Passo 3 (com limite máximo de exposição total de portfólio, ex.: 100%, mantendo o restante em caixa/CDI ou zero-yield explícito).
+2. **Métricas de Diagnóstico:**
+   - Calcular e reportar: **CAGR**, **Volatilidade Anualizada**, **Sharpe Ratio**, **Sortino Ratio**, **Max Drawdown**, **Calmar Ratio**, **% do Tempo Alocado** (exposição média), **Número de Operações**, **Hit Rate**, **Payoff Ratio**, **Turnover Anual** e **Impacto Total de Custos**.
+   - Comparar contra benchmarks simples (ex.: `BOVA11.SA`, `SPY` ou carteira *equal-weight* do universo).
+3. **Sanidade & Robustez:**
+   - Suportar modo de verificação rápida de sensibilidade (ex.: testar variação de custos `10/20/30 bps` e horizonte `10d/15d/20d`) para garantir que o resultado não dependa de um único parâmetro frágil.
+   - Salvar resumo do backtest em `data/outputs/backtest_YYYY-MM-DD.md` e `.json`.
+
+### Critérios de Aceitação (Definition of Done)
+- [ ] `pytest tests/test_backtest.py` passa 100% (validando cálculo de custos, lag `D -> D+1`, proteção contra exposição > limite e coerência matemática das métricas).
+- [ ] `radar backtest` roda de ponta a ponta sobre o universo local em tempo razoável e imprime tabela de diagnóstico clara no terminal + arquivo Markdown de resumo.
+- [ ] `ruff check src tests` passa sem erros.
+
+---
+
+## Passo 5 — Relatório Quinzenal Sóbrio (Markdown + PDF/WeasyPrint), Mini Interface Minimalista (`radar ui`) e Automação CLI/Cron
+
+**Status:** `[ ] Pendente`
+
+### Objetivo
+Construir o gerador de relatórios quinzenais (Markdown e PDF com estética editorial limpa via WeasyPrint), entregar uma **mini interface local moderna e minimalista (`radar ui`)** para executar as ações leves do sistema, unificar o pipeline em `radar run`, preparar o agendamento automático (`cron`/`launchd`) e fechar a documentação operacional.
+
+### Entregáveis (Arquivos)
+- `src/market_regime/reporting/generator.py`
+- `src/market_regime/reporting/templates/report.md.j2`
+- `src/market_regime/reporting/templates/report.html.j2`
+- `src/market_regime/reporting/templates/report.css`
+- `src/market_regime/ui/server.py` (servidor FastAPI local em `127.0.0.1:8765`, endpoints REST leves + lock contra execução simultânea + serving seguro dos relatórios)
+- `src/market_regime/ui/static/index.html` (painel de comando minimalista em HTML semântico)
+- `src/market_regime/ui/static/styles.css` (estética moderna editorial/suíça, modo claro/escuro sóbrio, tipografia limpa + monospace)
+- `src/market_regime/ui/static/app.js` (ações assíncronas, feedback de progresso, drag-and-drop CSV ProfitChart e abertura de relatórios)
+- Atualização de `src/market_regime/cli.py` (comandos `radar report`, `radar run` completo/idempotente e `radar ui --port 8765 --open`)
+- `scripts/run_radar.sh` (wrapper seguro para cron/launchd com logging)
+- `scripts/com.marketregime.radar.plist.example` (template `launchd` para macOS, quinzenal)
+- `scripts/crontab.example` (template `cron` quinzenal)
+- `README.md` (guia completo de instalação no macOS/Linux, inclusive dependências de sistema do WeasyPrint, uso da CLI, mini interface `radar ui` e rotina operacional quinzenal)
+- `tests/test_reporting.py`
+- `tests/test_ui.py`
+
+### Tarefas Técnicas
+1. **Templates Sóbrios (`report.md.j2`, `report.html.j2`, `report.css`):**
+   - Design editorial institucional: fundo branco, tipografia limpa (serif/sans neutra + monospace alinhada à direita para tabelas numéricas), margens generosas (`@page` A4 com cabeçalho e número de página), alto contraste, paleta restrita (preto/cinza carvão + acentos discretos apenas para `OPERAVEL` / `MONITORAR` / `ESTRESSE`).
+   - Implementar todas as 5 seções definidas no `PLANO_DO_PROJETO.md`: Resumo Executivo, Transições de Regime, Fichas Detalhadas dos Sinais (destacando o **código ProfitChart** e indicando se a série é direta B3, proxy ou CSV ProfitChart), Painel Completo do Universo (incluindo bloco separado de Contexto Macro Global) e Rodapé de Auditoria.
+   - Tratar graciosamente o cenário "zero sinais operáveis" com bloco de destaque claro reforçando preservação de capital.
+2. **Compilação PDF via WeasyPrint (`generator.py`):**
+   - Gerar `reports/YYYY-MM-DD/radar_YYYY-MM-DD.md` e `reports/YYYY-MM-DD/radar_YYYY-MM-DD.pdf`.
+   - Validar que o ambiente local possui as bibliotecas nativas necessárias para o WeasyPrint no macOS (`pango`, `glib`, `cairo` — documentar claramente no `README.md` se precisar de `brew install pango` ou `DYLD_FALLBACK_LIBRARY_PATH`).
+3. **Mini Interface Minimalista (`ui/server.py` + `ui/static/`):**
+   - Implementar endpoints locais enxutos (`GET /api/status`, `POST /api/actions/{run|fetch|analyze|backtest|report}`, `GET /api/jobs/{id}`, `POST /api/upload-csv`, `GET /api/reports`, `GET /api/reports/{date}/{filename}`) chamando diretamente os módulos Python do projeto, com `asyncio.Lock` / controle de fila simples para impedir tarefas concorrentes e sanitização estrita contra *path traversal*.
+   - Construir interface de página única limpa e responsiva em HTML/CSS/JS puros (sem frameworks/build):
+     - Cabeçalho minimalista com status do sistema e botão principal **Executar Radar**.
+     - Barra discreta de ações leves (`Atualizar Dados`, `Analisar`, `Backtest`, `Gerar Relatório`) com feedback visual calmo e log recolhível.
+     - Cartão de resumo da última quinzena (regime macro BR/Global + lista curta de códigos ProfitChart `OPERAVEL` ou estado *Sem Edge*).
+     - Dropzone limpa para upload de CSV exportado do ProfitChart direto para `data/manual/` (validando parser imediatamente).
+     - Estante de relatórios quinzenais com abertura em 1 clique do **PDF** e **Markdown**.
+   - Comando `radar ui` sobe o servidor em `127.0.0.1:8765` (com flag `--open` para abrir o navegador automaticamente).
+4. **Pipeline Unificado e Automação (`radar run` + `scripts/`):**
+   - `radar run` executa sequencialmente `fetch -> analyze -> report`, com logging limpo e códigos de saída adequados para automação.
+   - Garantir idempotência: rodar `radar run` duas vezes no mesmo dia atualiza os artefatos da pasta `reports/YYYY-MM-DD/` sem corromper dados.
+
+### Critérios de Aceitação (Definition of Done)
+- [ ] `pytest` completo (toda a suíte, incluindo `tests/test_reporting.py` e `tests/test_ui.py`) passa 100%.
+- [ ] `ruff check src tests` passa sem erros.
+- [ ] `radar run` executa de ponta a ponta sem intervenção manual, gerando tanto `reports/YYYY-MM-DD/radar_YYYY-MM-DD.md` quanto `reports/YYYY-MM-DD/radar_YYYY-MM-DD.pdf` válidos e legíveis.
+- [ ] `radar ui` abre a mini interface minimalista em `http://127.0.0.1:8765`, permite acionar as ações leves com feedback de status, aceita upload de CSV ProfitChart e abre os relatórios PDF/Markdown gerados (validado também via testes de API com `TestClient` + proteção contra *path traversal*).
+- [ ] `README.md` documenta instalação, comandos CLI, uso da mini interface `radar ui`, configuração do universo ProfitChart e ativação do agendamento quinzenal (`launchd` no macOS e `cron`).
+
+---
+
+## Registro de Progresso e Decisões
+
+> **Regra:** Ao finalizar cada passo, o agente deve adicionar uma linha abaixo com a data, resumo do que foi entregue, eventuais decisões técnicas relevantes e confirmação dos testes executados.
+
+| Data | Passo | Status | Resumo / Decisões Técnicas | Testes |
+| :--- | :---: | :---: | :--- | :--- |
+| 2026-12-12 | 0 | Concluído | Criação de `PLANO_DO_PROJETO.md` e `PASSOS_DE_EXECUCAO.md` com universo adaptado para ProfitChart (Ações BR, Futuros B3, ETFs/Juros B3 + Macro Global) e mini interface minimalista local (`radar ui`) | N/A |

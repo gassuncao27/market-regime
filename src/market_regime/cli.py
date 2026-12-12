@@ -10,6 +10,11 @@ from typing import Annotated
 import typer
 
 from market_regime import __version__
+from market_regime.backtest.walkforward import (
+    BacktestReport,
+    format_backtest_markdown,
+    run_backtest,
+)
 from market_regime.config import config_hash, load_config
 from market_regime.data.fetcher import FetchResult, fetch_universe
 from market_regime.models.asymmetry import AnalysisSnapshot, AssetSignal, analyze_universe
@@ -293,6 +298,138 @@ def analyze(
 
     _print_analysis_summary(snapshot)
     typer.echo(f"Snapshot salvo em: {out_file}")
+
+
+def _print_backtest_summary(report: BacktestReport) -> None:
+    s = report.strategy
+    typer.echo(
+        f"\nRADAR DE REGIMES v{report.version}  |  Backtest Walk-Forward "
+        f"({s.start_date} a {s.end_date})  |  Config: {report.config_hash}"
+    )
+    typer.echo("=" * 98)
+    typer.echo(
+        f"Cadência: {report.rebalance_days}d | Burn-in: {report.burn_in_days}d | "
+        f"Lag: D+{report.execution_lag_days} | Ativos ProfitChart: {report.n_tradable_assets}"
+    )
+    typer.echo(f"Premissa: {report.cash_assumption}")
+    typer.echo("=" * 98)
+
+    hit_str = _fmt_pct(s.hit_rate)
+    payoff_str = f"{s.payoff_ratio:.2f}x" if s.payoff_ratio is not None else "-"
+    typer.echo("\n[1] DESEMPENHO DA ESTRATÉGIA (FORA DA AMOSTRA, LÍQUIDO DE CUSTOS)")
+    typer.echo("-" * 98)
+    typer.echo(
+        f"  Retorno Total : {s.total_return:+8.2%}   |   CAGR         : {s.cagr:+8.2%}   "
+        f"|   Vol Anual : {s.annual_vol:7.2%}"
+    )
+    typer.echo(
+        f"  Sharpe (0% RF): {s.sharpe:8.2f}   |   Sortino      : {s.sortino:8.2f}   "
+        f"|   Calmar    : {s.calmar:7.2f}"
+    )
+    typer.echo(
+        f"  Max Drawdown  : {s.max_drawdown:8.2%}   |   Tempo Aloc.  : {s.pct_time_allocated:8.1%}"
+        f"   |   Exp Média : {s.avg_gross_exposure:7.1%}"
+    )
+    typer.echo(
+        f"  Operações     : {s.n_trades:8d}   |   Hit Rate     : {hit_str:>8}   "
+        f"|   Payoff    : {payoff_str:>7}"
+    )
+    typer.echo(
+        f"  Turnover/Ano  : {s.annual_turnover:7.2f}x   |   Custo Acum.  : {s.total_cost_drag:8.2%}"
+    )
+
+    if report.benchmarks:
+        typer.echo("\n[2] COMPARAÇÃO COM BENCHMARKS (MESMA JANELA)")
+        typer.echo("-" * 98)
+        typer.echo(
+            f"{'PORTFÓLIO':<28} {'RET TOTAL':>10} {'CAGR':>9} "
+            f"{'VOL ANUAL':>10} {'SHARPE':>8} {'MAX DD':>10}"
+        )
+        typer.echo("-" * 98)
+        typer.echo(
+            f"{'Radar Walk-Forward':<28} {s.total_return:>+10.2%} {s.cagr:>+9.2%} "
+            f"{s.annual_vol:>10.2%} {s.sharpe:>8.2f} {s.max_drawdown:>10.2%}"
+        )
+        for b in report.benchmarks:
+            typer.echo(
+                f"{b.name:<28} {b.total_return:>+10.2%} {b.cagr:>+9.2%} "
+                f"{b.annual_vol:>10.2%} {b.sharpe:>8.2f} {b.max_drawdown:>10.2%}"
+            )
+
+    if report.sensitivity:
+        typer.echo("\n[3] ANÁLISE DE SENSIBILIDADE")
+        typer.echo("-" * 98)
+        typer.echo(
+            f"{'CENÁRIO':<32} {'CAGR':>9} {'SHARPE':>8} {'MAX DD':>10} "
+            f"{'TRADES':>8} {'TURN/ANO':>10}"
+        )
+        typer.echo("-" * 98)
+        for row in report.sensitivity:
+            typer.echo(
+                f"{row.label:<32} {row.cagr:>+9.2%} {row.sharpe:>8.2f} "
+                f"{row.max_drawdown:>10.2%} {row.n_trades:>8d} {row.annual_turnover:>9.2f}x"
+            )
+    typer.echo("-" * 98)
+
+
+@app.command()
+def backtest(
+    rebalance_days: Annotated[
+        int | None,
+        typer.Option("--rebalance-days", "-r", help="Cadência em pregões (padrão: settings.yaml)."),
+    ] = None,
+    cost_bps: Annotated[
+        float | None,
+        typer.Option(
+            "--cost-bps",
+            help="Sobrescreve custo round-trip em bps para todos os ativos (teste de estresse).",
+        ),
+    ] = None,
+    sensitivity: Annotated[
+        bool,
+        typer.Option(
+            "--sensitivity/--no-sensitivity",
+            help="Executa grade de sensibilidade (custos 10/20/30 bps e cadências 10/15/20d).",
+        ),
+    ] = False,
+    ticker: Annotated[
+        list[str] | None,
+        typer.Option("--ticker", "-t", help="Filtra subconjunto de ativos tradable."),
+    ] = None,
+    config_dir: Annotated[
+        Path | None,
+        typer.Option("--config-dir", help="Diretório contendo settings.yaml e universe.yaml."),
+    ] = None,
+) -> None:
+    """Executa backtest walk-forward quinzenal com lag D+1 e custos reais."""
+    base_dir = config_dir.parent if config_dir is not None else Path.cwd()
+    settings, universe = load_config(config_dir)
+
+    report = run_backtest(
+        settings=settings,
+        universe=universe,
+        base_dir=base_dir,
+        rebalance_days=rebalance_days,
+        cost_override_bps=cost_bps,
+        tickers=ticker,
+        include_sensitivity=sensitivity,
+    )
+
+    outputs_dir = settings.resolve_path("outputs_dir", base_dir)
+    outputs_dir.mkdir(parents=True, exist_ok=True)
+    end_dt = report.strategy.end_date
+    json_path = outputs_dir / f"backtest_{end_dt}.json"
+    md_path = outputs_dir / f"backtest_{end_dt}.md"
+
+    json_path.write_text(
+        json.dumps(report.model_dump(mode="json"), indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    md_path.write_text(format_backtest_markdown(report), encoding="utf-8")
+
+    _print_backtest_summary(report)
+    typer.echo(f"Resumo Markdown salvo em: {md_path}")
+    typer.echo(f"Diagnóstico JSON salvo em: {json_path}\n")
 
 
 if __name__ == "__main__":

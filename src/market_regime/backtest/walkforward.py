@@ -1,0 +1,653 @@
+"""Simulador quinzenal Walk-Forward (sinal em D, execução em D+1, custos por turnover)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+from typing import Literal
+
+import numpy as np
+import pandas as pd
+from pydantic import BaseModel, Field
+
+from market_regime import __version__
+from market_regime.config import AssetConfig, Settings, UniverseConfig, config_hash
+from market_regime.models.asymmetry import apply_fdr_and_classify, evaluate_asset_asymmetry
+from market_regime.models.regime import compute_asset_features
+
+
+class TradeRecord(BaseModel):
+    asset_id: str
+    ticker_profit: str
+    direction: Literal["LONG", "SHORT"]
+    entry_date: str
+    exit_date: str
+    weight: float
+    gross_return: float
+    net_return: float
+    cost_paid: float
+
+
+class PerformanceMetrics(BaseModel):
+    start_date: str
+    end_date: str
+    n_days: int
+    total_return: float
+    cagr: float
+    annual_vol: float
+    sharpe: float
+    sortino: float
+    max_drawdown: float
+    calmar: float
+    pct_time_allocated: float
+    avg_gross_exposure: float
+    n_trades: int
+    hit_rate: float | None
+    payoff_ratio: float | None
+    annual_turnover: float
+    total_cost_drag: float
+
+
+class BenchmarkMetrics(BaseModel):
+    name: str
+    total_return: float
+    cagr: float
+    annual_vol: float
+    sharpe: float
+    max_drawdown: float
+
+
+class SensitivityRow(BaseModel):
+    label: str
+    rebalance_days: int
+    cost_override_bps: float | None
+    cagr: float
+    sharpe: float
+    max_drawdown: float
+    n_trades: int
+    annual_turnover: float
+
+
+class BacktestReport(BaseModel):
+    generated_at: str
+    config_hash: str
+    version: str = __version__
+    rebalance_days: int
+    burn_in_days: int
+    execution_lag_days: int
+    cost_override_bps: float | None = None
+    cash_assumption: str = "Caixa não remunerado (0% a.a. — estimativa conservadora sem CDI)"
+    n_tradable_assets: int
+    strategy: PerformanceMetrics
+    benchmarks: list[BenchmarkMetrics] = Field(default_factory=list)
+    sensitivity: list[SensitivityRow] = Field(default_factory=list)
+    equity_curve: list[dict[str, float | str]] = Field(default_factory=list)
+    recent_trades: list[TradeRecord] = Field(default_factory=list)
+
+
+def _compute_return_metrics(
+    daily_returns: pd.Series,
+    annualization: int = 252,
+) -> tuple[float, float, float, float, float, float, float]:
+    """Calcula (total_return, cagr, ann_vol, sharpe, sortino, max_dd, calmar)."""
+    r = daily_returns.dropna().to_numpy(dtype="float64")
+    n = len(r)
+    if n == 0:
+        return 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+
+    equity = np.cumprod(1.0 + r)
+    total_ret = float(equity[-1] - 1.0)
+    years = n / float(annualization)
+    cagr = float(equity[-1] ** (1.0 / years) - 1.0) if (years > 0 and equity[-1] > 0) else -1.0
+
+    mean_r = float(np.mean(r))
+    std_r = float(np.std(r, ddof=1)) if n > 1 else 0.0
+    ann_vol = float(std_r * np.sqrt(annualization))
+    sharpe = float((mean_r / std_r) * np.sqrt(annualization)) if std_r > 1e-12 else 0.0
+
+    downside = np.minimum(r, 0.0)
+    downside_rms = float(np.sqrt(np.mean(downside * downside)))
+    sortino = (
+        float((mean_r / downside_rms) * np.sqrt(annualization)) if downside_rms > 1e-12 else 0.0
+    )
+
+    running_max = np.maximum.accumulate(np.concatenate([[1.0], equity]))[1:]
+    drawdowns = (equity / running_max) - 1.0
+    max_dd = float(np.min(drawdowns)) if len(drawdowns) > 0 else 0.0
+    calmar = float(cagr / abs(max_dd)) if abs(max_dd) > 1e-12 else 0.0
+
+    return total_ret, cagr, ann_vol, sharpe, sortino, max_dd, calmar
+
+
+def _build_master_calendar(price_series: dict[str, pd.Series]) -> pd.DatetimeIndex:
+    """Constrói calendário de pregões comum (dias em que >= 50% dos ativos negociam)."""
+    if not price_series:
+        return pd.DatetimeIndex([])
+    if "BOVA11" in price_series and len(price_series["BOVA11"]) >= 60:
+        return price_series["BOVA11"].index.sort_values().unique()
+
+    counts: dict[pd.Timestamp, int] = {}
+    for s in price_series.values():
+        for dt in s.index:
+            counts[dt] = counts.get(dt, 0) + 1
+    threshold = max(1, len(price_series) // 2)
+    dates = sorted(dt for dt, c in counts.items() if c >= threshold)
+    return pd.DatetimeIndex(dates)
+
+
+def _compute_benchmarks(
+    close_df: pd.DataFrame,
+    oos_dates: pd.DatetimeIndex,
+    annualization: int = 252,
+) -> list[BenchmarkMetrics]:
+    """Calcula benchmarks passivos sobre a exata mesma janela fora da amostra."""
+    if len(oos_dates) < 2:
+        return []
+
+    sub = close_df.reindex(oos_dates)
+    daily_rets = sub.pct_change().iloc[1:]
+    benchmarks: list[BenchmarkMetrics] = []
+
+    for col, label in [
+        ("BOVA11", "BOVA11 (Buy & Hold)"),
+        ("IVVB11", "IVVB11 (S&P 500 BRL)"),
+    ]:
+        if col in daily_rets.columns and daily_rets[col].notna().sum() >= 20:
+            s = daily_rets[col].fillna(0.0)
+            tot, cagr, vol, sharpe, _, mdd, _ = _compute_return_metrics(s, annualization)
+            benchmarks.append(
+                BenchmarkMetrics(
+                    name=label,
+                    total_return=tot,
+                    cagr=cagr,
+                    annual_vol=vol,
+                    sharpe=sharpe,
+                    max_drawdown=mdd,
+                )
+            )
+
+    # Equal-weight diário de todos os ativos tradable disponíveis em cada data
+    ew_ret = daily_rets.mean(axis=1, skipna=True).fillna(0.0)
+    if len(ew_ret) >= 20:
+        tot, cagr, vol, sharpe, _, mdd, _ = _compute_return_metrics(ew_ret, annualization)
+        benchmarks.append(
+            BenchmarkMetrics(
+                name="Equal-Weight Universo",
+                total_return=tot,
+                cagr=cagr,
+                annual_vol=vol,
+                sharpe=sharpe,
+                max_drawdown=mdd,
+            )
+        )
+
+    return benchmarks
+
+
+def simulate_walkforward(
+    assets: list[AssetConfig],
+    features_by_id: dict[str, pd.DataFrame],
+    settings: Settings,
+    rebalance_days: int | None = None,
+    burn_in_days: int | None = None,
+    execution_lag_days: int | None = None,
+    cost_override_bps: float | None = None,
+    cfg_hash: str = "custom",
+) -> BacktestReport:
+    """Executa simulação walk-forward causal sobre features pré-computadas (100% causais).
+
+    Protocolo temporal:
+    - Rebalanceia a cada `rebalance_days` pregões a partir de `burn_in_days`.
+    - No dia de sinal D (`cal[i]`), avalia assimetria/FDR usando estritamente dados <= D.
+    - Executa os novos pesos no fechamento de `D + execution_lag_days` (`cal[i + lag]`),
+      pagando custo proporcional ao turnover (`|w_novo - w_anterior| * half_round_trip`).
+    - P&L diário no dia t reflete os pesos vigentes no fechamento de t - 1.
+    """
+    tradable_assets = [a for a in assets if a.role == "tradable" and a.id in features_by_id]
+    if not tradable_assets:
+        raise ValueError("Nenhum ativo tradable com dados disponíveis para o backtest.")
+
+    reb_days = rebalance_days if rebalance_days is not None else settings.backtest.rebalance_days
+    burn_in = burn_in_days if burn_in_days is not None else settings.backtest.burn_in_days
+    lag = (
+        execution_lag_days
+        if execution_lag_days is not None
+        else settings.backtest.execution_lag_days
+    )
+    ann = settings.volatility.annualization_factor
+
+    # Ajusta horizonte primário de avaliação se rebalance_days customizado estiver em horizons
+    sim_settings = settings.model_copy(deep=True)
+    if reb_days != sim_settings.asymmetry.primary_horizon:
+        if reb_days not in sim_settings.asymmetry.horizons:
+            sim_settings.asymmetry.horizons = [reb_days, max(reb_days * 2, 20)]
+        sim_settings.asymmetry.primary_horizon = reb_days
+        sim_settings.asymmetry.embargo_days = max(sim_settings.asymmetry.embargo_days, reb_days)
+
+    price_series = {a.id: features_by_id[a.id]["adj_close"] for a in tradable_assets}
+    calendar = _build_master_calendar(price_series)
+    if len(calendar) <= burn_in + lag + 5:
+        raise ValueError(
+            f"Calendário insuficiente para burn-in ({len(calendar)} <= {burn_in + lag + 5})."
+        )
+
+    # Matriz de fechamentos alinhada ao calendário (ffill apenas após início de cada ativo)
+    close_df = pd.DataFrame(index=calendar)
+    for a in tradable_assets:
+        s = price_series[a.id].reindex(calendar).ffill()
+        close_df[a.id] = s
+
+    daily_asset_rets = close_df.pct_change().fillna(0.0)
+    asset_map = {a.id: a for a in tradable_assets}
+
+    # Pré-indexa datas por ativo para fatiamento causal rápido (searchsorted)
+    feat_dates: dict[str, pd.DatetimeIndex] = {
+        a.id: features_by_id[a.id].index for a in tradable_assets
+    }
+
+    # Mapeia data de execução (exec_idx) -> pesos alvo gerados no dia de sinal (sig_idx)
+    schedule: dict[int, dict[str, float]] = {}
+    sig_indices = list(range(burn_in, len(calendar) - lag, reb_days))
+    for sig_idx in sig_indices:
+        sig_date = calendar[sig_idx]
+        period_signals = []
+        for a in tradable_assets:
+            idx_arr = feat_dates[a.id]
+            pos = int(idx_arr.searchsorted(sig_date, side="right"))
+            if pos < 120:
+                continue
+            sliced = features_by_id[a.id].iloc[:pos]
+            sig = evaluate_asset_asymmetry(a, sliced, settings=sim_settings)
+            period_signals.append(sig)
+
+        classified = apply_fdr_and_classify(period_signals, settings=sim_settings)
+        target_weights: dict[str, float] = {}
+        for s in classified:
+            if s.status == "OPERAVEL" and s.suggested_weight > 0.0:
+                sign = -1.0 if s.direction == "SHORT" else 1.0
+                target_weights[s.asset_id] = sign * float(s.suggested_weight)
+
+        # Garante invariante absoluta de exposição bruta <= max_portfolio_exposure
+        gross_sum = sum(abs(w) for w in target_weights.values())
+        max_exp = sim_settings.risk.max_portfolio_exposure
+        if gross_sum > max_exp and gross_sum > 0.0:
+            scale = max_exp / gross_sum
+            target_weights = {k: v * scale for k, v in target_weights.items()}
+
+        schedule[sig_idx + lag] = target_weights
+
+    # Loop diário de marcação a mercado fora da amostra
+    oos_start_idx = burn_in + lag
+    oos_dates = calendar[oos_start_idx:]
+    weights: dict[str, float] = {a.id: 0.0 for a in tradable_assets}
+
+    # Controle de trades abertos para hit rate / payoff ratio
+    open_trades: dict[str, dict[str, float | str]] = {}
+    closed_trades: list[TradeRecord] = []
+
+    daily_net_rets: list[float] = []
+    daily_exposures: list[float] = []
+    equity_curve: list[dict[str, float | str]] = []
+    equity = 1.0
+    total_turnover = 0.0
+    total_cost_drag = 0.0
+
+    for t_idx in range(oos_start_idx, len(calendar)):
+        dt = calendar[t_idx]
+        dt_str = dt.date().isoformat()
+
+        # 1. Retorno bruto do dia com os pesos carregados desde t - 1
+        gross_ret = 0.0
+        if t_idx > oos_start_idx:
+            row_rets = daily_asset_rets.iloc[t_idx]
+            for aid, w in weights.items():
+                if w != 0.0:
+                    gross_ret += w * float(row_rets[aid])
+
+        gross_exp = sum(abs(w) for w in weights.values())
+        daily_exposures.append(gross_exp)
+
+        # 2. Se hoje é dia de execução (D + lag), aplica novos pesos no fechamento e paga custo
+        cost_today = 0.0
+        if t_idx in schedule:
+            new_targets = schedule[t_idx]
+            for aid in weights:
+                old_w = weights[aid]
+                new_w = float(new_targets.get(aid, 0.0))
+                delta = abs(new_w - old_w)
+                if delta > 1e-12:
+                    rt_bps = (
+                        cost_override_bps
+                        if cost_override_bps is not None
+                        else sim_settings.costs_bps.for_class(asset_map[aid].asset_class)
+                    )
+                    one_way_rate = (rt_bps / 2.0) / 10_000.0
+                    c_asset = delta * one_way_rate
+                    cost_today += c_asset
+                    total_turnover += delta
+
+                    px_now = float(close_df.loc[dt, aid])
+
+                    # Fecha trade anterior se zerou ou inverteu direção
+                    if aid in open_trades and (
+                        abs(new_w) < 1e-12 or np.sign(new_w) != np.sign(old_w)
+                    ):
+                        tr = open_trades.pop(aid)
+                        entry_px = float(tr["entry_price"])
+                        tr_dir = str(tr["direction"])
+                        tr_w = float(tr["weight"])
+                        raw_r = (px_now / entry_px) - 1.0 if entry_px > 0 else 0.0
+                        dir_r = -raw_r if tr_dir == "SHORT" else raw_r
+                        rt_rate = rt_bps / 10_000.0
+                        closed_trades.append(
+                            TradeRecord(
+                                asset_id=aid,
+                                ticker_profit=asset_map[aid].ticker_profit,
+                                direction="SHORT" if tr_dir == "SHORT" else "LONG",
+                                entry_date=str(tr["entry_date"]),
+                                exit_date=dt_str,
+                                weight=tr_w,
+                                gross_return=float(dir_r),
+                                net_return=float(dir_r - rt_rate),
+                                cost_paid=float(tr_w * rt_rate),
+                            )
+                        )
+
+                    # Abre novo trade se entrou em posição
+                    if abs(new_w) >= 1e-12 and aid not in open_trades:
+                        open_trades[aid] = {
+                            "entry_date": dt_str,
+                            "entry_price": px_now,
+                            "direction": "SHORT" if new_w < 0 else "LONG",
+                            "weight": abs(new_w),
+                        }
+
+                weights[aid] = new_w
+
+        total_cost_drag += cost_today
+        net_ret = gross_ret - cost_today
+        daily_net_rets.append(net_ret)
+        equity *= 1.0 + net_ret
+        equity_curve.append(
+            {
+                "date": dt_str,
+                "equity": round(equity, 6),
+                "exposure": round(gross_exp, 4),
+            }
+        )
+
+    # Fecha posições abertas na última data para contabilidade honesta de trades
+    last_dt = calendar[-1]
+    last_dt_str = last_dt.date().isoformat()
+    for aid, tr in list(open_trades.items()):
+        entry_px = float(tr["entry_price"])
+        px_now = float(close_df.loc[last_dt, aid])
+        tr_dir = str(tr["direction"])
+        tr_w = float(tr["weight"])
+        raw_r = (px_now / entry_px) - 1.0 if entry_px > 0 else 0.0
+        dir_r = -raw_r if tr_dir == "SHORT" else raw_r
+        rt_bps = (
+            cost_override_bps
+            if cost_override_bps is not None
+            else sim_settings.costs_bps.for_class(asset_map[aid].asset_class)
+        )
+        rt_rate = rt_bps / 10_000.0
+        closed_trades.append(
+            TradeRecord(
+                asset_id=aid,
+                ticker_profit=asset_map[aid].ticker_profit,
+                direction="SHORT" if tr_dir == "SHORT" else "LONG",
+                entry_date=str(tr["entry_date"]),
+                exit_date=last_dt_str,
+                weight=tr_w,
+                gross_return=float(dir_r),
+                net_return=float(dir_r - rt_rate),
+                cost_paid=float(tr_w * rt_rate),
+            )
+        )
+
+    ret_series = pd.Series(daily_net_rets, index=oos_dates, dtype="float64")
+    tot_ret, cagr, ann_vol, sharpe, sortino, max_dd, calmar = _compute_return_metrics(
+        ret_series, annualization=ann
+    )
+
+    n_oos = len(oos_dates)
+    years = max(n_oos / float(ann), 1e-6)
+    annual_turnover = float(total_turnover / years)
+    pct_allocated = float(np.mean([e > 1e-6 for e in daily_exposures])) if daily_exposures else 0.0
+    avg_exposure = float(np.mean(daily_exposures)) if daily_exposures else 0.0
+
+    # Estatísticas por trade
+    n_trades = len(closed_trades)
+    hit_rate: float | None = None
+    payoff_ratio: float | None = None
+    if n_trades > 0:
+        wins = [t.net_return for t in closed_trades if t.net_return > 0.0]
+        losses = [t.net_return for t in closed_trades if t.net_return <= 0.0]
+        hit_rate = float(len(wins) / n_trades)
+        if wins and losses:
+            avg_loss = abs(float(np.mean(losses)))
+            payoff_ratio = float(np.mean(wins) / avg_loss) if avg_loss > 1e-12 else 10.0
+
+    strat_metrics = PerformanceMetrics(
+        start_date=oos_dates[0].date().isoformat(),
+        end_date=oos_dates[-1].date().isoformat(),
+        n_days=n_oos,
+        total_return=tot_ret,
+        cagr=cagr,
+        annual_vol=ann_vol,
+        sharpe=sharpe,
+        sortino=sortino,
+        max_drawdown=max_dd,
+        calmar=calmar,
+        pct_time_allocated=pct_allocated,
+        avg_gross_exposure=avg_exposure,
+        n_trades=n_trades,
+        hit_rate=hit_rate,
+        payoff_ratio=payoff_ratio,
+        annual_turnover=annual_turnover,
+        total_cost_drag=total_cost_drag,
+    )
+
+    benchmarks = _compute_benchmarks(close_df, oos_dates, annualization=ann)
+
+    return BacktestReport(
+        generated_at=datetime.now().isoformat(timespec="seconds"),
+        config_hash=cfg_hash,
+        rebalance_days=reb_days,
+        burn_in_days=burn_in,
+        execution_lag_days=lag,
+        cost_override_bps=cost_override_bps,
+        n_tradable_assets=len(tradable_assets),
+        strategy=strat_metrics,
+        benchmarks=benchmarks,
+        equity_curve=equity_curve,
+        recent_trades=closed_trades[-25:],
+    )
+
+
+def _load_or_compute_features(
+    settings: Settings,
+    universe: UniverseConfig,
+    base_dir: Path | None = None,
+    tickers: list[str] | None = None,
+) -> tuple[list[AssetConfig], dict[str, pd.DataFrame]]:
+    raw_dir = settings.resolve_path("raw_dir", base_dir)
+    processed_dir = settings.resolve_path("processed_dir", base_dir)
+
+    candidates = [a for a in universe.filter_assets(tickers) if a.role == "tradable"]
+    features_by_id: dict[str, pd.DataFrame] = {}
+    valid_assets: list[AssetConfig] = []
+
+    for asset in candidates:
+        raw_path = raw_dir / f"{asset.id}.parquet"
+        proc_path = processed_dir / f"{asset.id}_features.parquet"
+        if not raw_path.exists():
+            continue
+
+        # Reaproveita cache processado se for mais recente que o raw Parquet
+        if proc_path.exists() and proc_path.stat().st_mtime >= raw_path.stat().st_mtime:
+            feats = pd.read_parquet(proc_path)
+        else:
+            df = pd.read_parquet(raw_path)
+            if len(df) < 120:
+                continue
+            feats = compute_asset_features(df, settings=settings)
+
+        features_by_id[asset.id] = feats
+        valid_assets.append(asset)
+
+    return valid_assets, features_by_id
+
+
+def run_sensitivity_analysis(
+    assets: list[AssetConfig],
+    features_by_id: dict[str, pd.DataFrame],
+    settings: Settings,
+    cfg_hash: str = "custom",
+) -> list[SensitivityRow]:
+    """Roda grade enxuta de sensibilidade (custos 10/20/30 bps e cadências 10/15/20d)."""
+    scenarios: list[tuple[str, int, float | None]] = [
+        ("Base (10d | custos classe)", settings.backtest.rebalance_days, None),
+        ("Custos 10 bps (10d)", settings.backtest.rebalance_days, 10.0),
+        ("Custos 20 bps (10d)", settings.backtest.rebalance_days, 20.0),
+        ("Custos 30 bps (10d)", settings.backtest.rebalance_days, 30.0),
+        ("Cadência 15d (custos classe)", 15, None),
+        ("Cadência 20d (custos classe)", 20, None),
+    ]
+    rows: list[SensitivityRow] = []
+    for label, reb, cost_bps in scenarios:
+        rep = simulate_walkforward(
+            assets=assets,
+            features_by_id=features_by_id,
+            settings=settings,
+            rebalance_days=reb,
+            cost_override_bps=cost_bps,
+            cfg_hash=cfg_hash,
+        )
+        s = rep.strategy
+        rows.append(
+            SensitivityRow(
+                label=label,
+                rebalance_days=reb,
+                cost_override_bps=cost_bps,
+                cagr=s.cagr,
+                sharpe=s.sharpe,
+                max_drawdown=s.max_drawdown,
+                n_trades=s.n_trades,
+                annual_turnover=s.annual_turnover,
+            )
+        )
+    return rows
+
+
+def run_backtest(
+    settings: Settings,
+    universe: UniverseConfig,
+    base_dir: Path | None = None,
+    rebalance_days: int | None = None,
+    cost_override_bps: float | None = None,
+    tickers: list[str] | None = None,
+    include_sensitivity: bool = False,
+) -> BacktestReport:
+    """Entrypoint de alto nível do backtest walk-forward sobre os dados locais."""
+    assets, features_by_id = _load_or_compute_features(
+        settings=settings, universe=universe, base_dir=base_dir, tickers=tickers
+    )
+    cfg_h = config_hash(settings, universe)
+    report = simulate_walkforward(
+        assets=assets,
+        features_by_id=features_by_id,
+        settings=settings,
+        rebalance_days=rebalance_days,
+        cost_override_bps=cost_override_bps,
+        cfg_hash=cfg_h,
+    )
+    if include_sensitivity:
+        report.sensitivity = run_sensitivity_analysis(
+            assets=assets,
+            features_by_id=features_by_id,
+            settings=settings,
+            cfg_hash=cfg_h,
+        )
+    return report
+
+
+def format_backtest_markdown(report: BacktestReport) -> str:
+    """Gera relatório sóbrio em Markdown do diagnóstico walk-forward."""
+    s = report.strategy
+    hit_str = f"{s.hit_rate:.1%}" if s.hit_rate is not None else "-"
+    payoff_str = f"{s.payoff_ratio:.2f}x" if s.payoff_ratio is not None else "-"
+
+    lines = [
+        f"# Diagnóstico Walk-Forward — Radar de Regimes ({s.start_date} a {s.end_date})",
+        "",
+        f"- **Gerado em:** {report.generated_at}",
+        (
+            f"- **Config Hash:** `{report.config_hash}` | "
+            f"**Ativos ProfitChart:** {report.n_tradable_assets}"
+        ),
+        (
+            f"- **Parâmetros:** Rebalanceamento `{report.rebalance_days}d` | "
+            f"Burn-in `{report.burn_in_days}d` | Lag de execução `D+{report.execution_lag_days}`"
+        ),
+        f"- **Premissa de Caixa:** {report.cash_assumption}",
+        "",
+        "## 1. Métricas da Estratégia (Fora da Amostra, Líquido de Custos)",
+        "",
+        "| Métrica | Valor |",
+        "| :--- | ---: |",
+        f"| Retorno Acumulado | {s.total_return:+.2%} |",
+        f"| CAGR | {s.cagr:+.2%} |",
+        f"| Volatilidade Anualizada | {s.annual_vol:.2%} |",
+        f"| Sharpe Ratio (caixa 0%) | {s.sharpe:.2f} |",
+        f"| Sortino Ratio | {s.sortino:.2f} |",
+        f"| Max Drawdown | {s.max_drawdown:.2%} |",
+        f"| Calmar Ratio | {s.calmar:.2f} |",
+        f"| Tempo Alocado (% pregões) | {s.pct_time_allocated:.1%} |",
+        f"| Exposição Bruta Média | {s.avg_gross_exposure:.1%} |",
+        f"| Número de Operações | {s.n_trades} |",
+        f"| Hit Rate (líquido) | {hit_str} |",
+        f"| Payoff Ratio (ganho/perda) | {payoff_str} |",
+        f"| Turnover Anual (1-via) | {s.annual_turnover:.2f}x |",
+        f"| Impacto Acumulado de Custos | {s.total_cost_drag:.2%} |",
+        "",
+    ]
+
+    if report.benchmarks:
+        lines.extend(
+            [
+                "## 2. Comparação com Benchmarks (Mesma Janela)",
+                "",
+                "| Portfólio | Ret. Total | CAGR | Vol Anual | Sharpe | Max DD |",
+                "| :--- | ---: | ---: | ---: | ---: | ---: |",
+                (
+                    f"| **Radar Walk-Forward** | **{s.total_return:+.2%}** | **{s.cagr:+.2%}** | "
+                    f"**{s.annual_vol:.2%}** | **{s.sharpe:.2f}** | **{s.max_drawdown:.2%}** |"
+                ),
+            ]
+        )
+        for b in report.benchmarks:
+            lines.append(
+                f"| {b.name} | {b.total_return:+.2%} | {b.cagr:+.2%} | "
+                f"{b.annual_vol:.2%} | {b.sharpe:.2f} | {b.max_drawdown:.2%} |"
+            )
+        lines.append("")
+
+    if report.sensitivity:
+        lines.extend(
+            [
+                "## 3. Análise de Sensibilidade (Robustez)",
+                "",
+                "| Cenário | CAGR | Sharpe | Max DD | Trades | Turnover/Ano |",
+                "| :--- | ---: | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for row in report.sensitivity:
+            lines.append(
+                f"| {row.label} | {row.cagr:+.2%} | {row.sharpe:.2f} | "
+                f"{row.max_drawdown:.2%} | {row.n_trades} | {row.annual_turnover:.2f}x |"
+            )
+        lines.append("")
+
+    return "\n".join(lines)

@@ -9,7 +9,7 @@
 - [x] **Passo 1:** Fundação do Projeto, Configuração e Pipeline de Dados Líquidos
 - [x] **Passo 2:** Modelos Parcimoniosos de Volatilidade, Range e Detecção de Regime
 - [x] **Passo 3:** Motor de Assimetria Estatística, Filtros FDR e Sizing
-- [ ] **Passo 4:** Backtest Walk-Forward de Sanidade e Diagnóstico Quantitativo
+- [x] **Passo 4:** Backtest Walk-Forward de Sanidade e Diagnóstico Quantitativo
 - [ ] **Passo 5:** Relatório Quinzenal Sóbrio (Markdown + PDF/WeasyPrint), Mini Interface Minimalista (`radar ui`) e Automação CLI/Cron
 
 ---
@@ -118,7 +118,7 @@ Transformar os regimes calculados em **sinais acionáveis com evidência estatí
 
 ## Passo 4 — Backtest Walk-Forward de Sanidade e Diagnóstico Quantitativo
 
-**Status:** `[ ] Pendente`
+**Status:** `[x] Concluído`
 
 ### Objetivo
 Validar historicamente se as regras do Radar entregam valor econômico real após custos e sem vazamento futuro, fornecendo métricas honestas de desempenho e sensibilidade antes do uso com capital real.
@@ -141,9 +141,9 @@ Validar historicamente se as regras do Radar entregam valor econômico real apó
    - Salvar resumo do backtest em `data/outputs/backtest_YYYY-MM-DD.md` e `.json`.
 
 ### Critérios de Aceitação (Definition of Done)
-- [ ] `pytest tests/test_backtest.py` passa 100% (validando cálculo de custos, lag `D -> D+1`, proteção contra exposição > limite e coerência matemática das métricas).
-- [ ] `radar backtest` roda de ponta a ponta sobre o universo local em tempo razoável e imprime tabela de diagnóstico clara no terminal + arquivo Markdown de resumo.
-- [ ] `ruff check src tests` passa sem erros.
+- [x] `pytest tests/test_backtest.py` passa 100% (validando cálculo de custos, lag `D -> D+1`, proteção contra exposição > limite e coerência matemática das métricas).
+- [x] `radar backtest` roda de ponta a ponta sobre o universo local em tempo razoável e imprime tabela de diagnóstico clara no terminal + arquivo Markdown de resumo.
+- [x] `ruff check src tests` passa sem erros.
 
 ---
 
@@ -211,3 +211,4 @@ Construir o gerador de relatórios quinzenais (Markdown e PDF com estética edit
 | 2026-12-12 | 1 | Concluído | `.gitignore` robusto para repo público, `pyproject.toml`, `config/settings.yaml` e `universe.yaml` (34 ativos), `config.py`, `validator.py`, `fetcher.py` (cache Parquet incremental com detecção de split/provento retroativo + parser CSV ProfitChart) e CLI `radar fetch`. Ajustes empíricos: `ELET3` → `EQTL3` (404 no Yahoo) e `CL=F` → `BZ=F` (Brent sem fechamento negativo). Nota: `IMAB11`/`B5P211`/`IRFM11` possuem janela flat 2022–2025 no Yahoo (recomendado CSV ProfitChart em `data/manual/`). | `pytest tests/test_data.py` (8 passed), `ruff check` (0 erros), `radar fetch` (34 ativos: 27 OK, 7 WARN, 0 ERROR) |
 | 2026-12-12 | 2 | Concluído | Modelos parcimoniosos implementados em `volatility.py` (Yang-Zhang com fallback causal Garman-Klass/Close-to-Close, `vol_ratio`, `vol_pct`), `structure.py` (Kaufman ER, Lo-MacKinlay Variance Ratio, Donchian range, z-score robusto) e `regime.py` (matriz determinística + modelo 2-estados EM + filtro de Hamilton em janela expansiva causal com *label switching guard*). Validado sobre os 34 ativos reais sem `inf`/erros. | `pytest` (22 passed, incluindo 6 testes de zero *look-ahead bias*), `ruff check` (0 erros) |
 | 2026-12-12 | 3 | Concluído | Motor de assimetria causal em `asymmetry.py` (distribuição condicional 10d/20d com embargo de 20d e espaçamento mínimo de 10d, teste Wilcoxon com correção 2x para seleção bidirecional, Mann-Whitney U diagnóstico, Benjamini-Hochberg FDR restrito a ativos `tradable`, classificação `OPERAVEL`/`MONITORAR`/`NEUTRO`/`MACRO`, *vol-target sizing* com cap de portfólio e nível de invalidação estatística) + comando CLI `radar analyze` exportando JSON e Parquet de features. | `pytest` (27 passed), `ruff check` (0 erros), `radar analyze` nos 34 ativos reais (`analysis_2026-12-12.json` gerado) |
+| 2026-12-12 | 4 | Concluído | Simulador walk-forward causal em `backtest/walkforward.py` (somente `tradable`, rebalanceamento configurável, lag `D+1`, custos por classe proporcionais ao turnover, caixa 0% conservador, comparação com `BOVA11`/`IVVB11`/Equal-Weight e grade de sensibilidade) + CLI `radar backtest` gerando `.md` e `.json`. Resultado real OOS 2017–2026 (10d): CAGR +7.74%, Vol 12.17%, Sharpe 0.67, Max DD -21.85% (vs BOVA11 -46.93%), Hit Rate 54.4%, Payoff 1.50x; sensibilidade revelou forte ganho em cadências 15d (Sharpe 1.40, CAGR +24.66%) e 20d (Sharpe 1.19, CAGR +22.62%). | `pytest` (31 passed), `ruff check` (0 erros), `radar backtest --sensitivity` (`backtest_2026-12-11.md/.json`) |

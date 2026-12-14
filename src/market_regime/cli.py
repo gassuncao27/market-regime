@@ -2,22 +2,28 @@
 
 from __future__ import annotations
 
-import json
-from datetime import datetime
+import threading
+import time
+import webbrowser
 from pathlib import Path
 from typing import Annotated
 
 import typer
+import uvicorn
 
 from market_regime import __version__
-from market_regime.backtest.walkforward import (
-    BacktestReport,
-    format_backtest_markdown,
-    run_backtest,
-)
+from market_regime.backtest.walkforward import BacktestReport
 from market_regime.config import config_hash, load_config
-from market_regime.data.fetcher import FetchResult, fetch_universe
-from market_regime.models.asymmetry import AnalysisSnapshot, AssetSignal, analyze_universe
+from market_regime.data.fetcher import FetchResult
+from market_regime.models.asymmetry import AnalysisSnapshot, AssetSignal
+from market_regime.pipeline import (
+    execute_analyze,
+    execute_backtest,
+    execute_fetch,
+    execute_report,
+    run_full_pipeline,
+)
+from market_regime.ui.server import create_app
 
 app = typer.Typer(
     name="radar",
@@ -94,24 +100,6 @@ def _print_fetch_table(results: list[FetchResult], cfg_hash: str) -> None:
     )
 
 
-def _save_fetch_status(results: list[FetchResult], output_path: Path, cfg_hash: str) -> None:
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "updated_at": datetime.now().isoformat(timespec="seconds"),
-        "config_hash": cfg_hash,
-        "summary": {
-            "total": len(results),
-            "ok": sum(1 for r in results if r.validation and r.validation.status == "OK"),
-            "warn": sum(1 for r in results if r.validation and r.validation.status == "WARN"),
-            "error": sum(
-                1 for r in results if not r.validation or r.validation.status == "ERROR"
-            ),
-        },
-        "results": [r.model_dump(mode="json") for r in results],
-    }
-    output_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-
-
 @app.command()
 def fetch(
     force: Annotated[
@@ -136,7 +124,7 @@ def fetch(
     settings, universe = load_config(config_dir)
     cfg_hash = config_hash(settings, universe)
 
-    results = fetch_universe(
+    results = execute_fetch(
         settings=settings,
         universe=universe,
         base_dir=base_dir,
@@ -148,8 +136,6 @@ def fetch(
         raise typer.Exit(code=1)
 
     _print_fetch_table(results, cfg_hash)
-    status_path = settings.resolve_path("outputs_dir", base_dir) / "fetch_status.json"
-    _save_fetch_status(results, status_path, cfg_hash)
 
     if all(not r.ok for r in results):
         raise typer.Exit(code=1)
@@ -271,30 +257,18 @@ def analyze(
     base_dir = config_dir.parent if config_dir is not None else Path.cwd()
     settings, universe = load_config(config_dir)
 
-    snapshot = analyze_universe(
-        settings=settings,
-        universe=universe,
-        base_dir=base_dir,
-        as_of_date=as_of,
-        tickers=ticker,
-        save_features=save_features,
-    )
-    if not snapshot.signals:
-        typer.echo(
-            "Nenhum ativo pôde ser analisado. Execute `radar fetch` primeiro.",
-            err=True,
+    try:
+        snapshot, out_file = execute_analyze(
+            settings=settings,
+            universe=universe,
+            base_dir=base_dir,
+            as_of_date=as_of,
+            tickers=ticker,
+            save_features=save_features,
         )
-        raise typer.Exit(code=1)
-
-    outputs_dir = settings.resolve_path("outputs_dir", base_dir)
-    outputs_dir.mkdir(parents=True, exist_ok=True)
-    out_file = outputs_dir / f"analysis_{snapshot.as_of_date}.json"
-    tmp_file = out_file.with_suffix(".json.tmp")
-    tmp_file.write_text(
-        json.dumps(snapshot.model_dump(mode="json"), indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
-    tmp_file.replace(out_file)
+    except RuntimeError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
 
     _print_analysis_summary(snapshot)
     typer.echo(f"Snapshot salvo em: {out_file}")
@@ -405,7 +379,7 @@ def backtest(
     base_dir = config_dir.parent if config_dir is not None else Path.cwd()
     settings, universe = load_config(config_dir)
 
-    report = run_backtest(
+    report, json_path, md_path = execute_backtest(
         settings=settings,
         universe=universe,
         base_dir=base_dir,
@@ -415,21 +389,139 @@ def backtest(
         include_sensitivity=sensitivity,
     )
 
-    outputs_dir = settings.resolve_path("outputs_dir", base_dir)
-    outputs_dir.mkdir(parents=True, exist_ok=True)
-    end_dt = report.strategy.end_date
-    json_path = outputs_dir / f"backtest_{end_dt}.json"
-    md_path = outputs_dir / f"backtest_{end_dt}.md"
-
-    json_path.write_text(
-        json.dumps(report.model_dump(mode="json"), indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
-    md_path.write_text(format_backtest_markdown(report), encoding="utf-8")
-
     _print_backtest_summary(report)
     typer.echo(f"Resumo Markdown salvo em: {md_path}")
     typer.echo(f"Diagnóstico JSON salvo em: {json_path}\n")
+
+
+@app.command()
+def report(
+    as_of: Annotated[
+        str | None,
+        typer.Option("--as-of", help="Data do snapshot (YYYY-MM-DD). Padrão: mais recente."),
+    ] = None,
+    pdf: Annotated[
+        bool,
+        typer.Option("--pdf/--no-pdf", help="Compila PDF editorial via WeasyPrint além do .md."),
+    ] = True,
+    config_dir: Annotated[
+        Path | None,
+        typer.Option("--config-dir", help="Diretório contendo settings.yaml e universe.yaml."),
+    ] = None,
+) -> None:
+    """Gera o relatório quinzenal sóbrio em Markdown e PDF (WeasyPrint)."""
+    base_dir = config_dir.parent if config_dir is not None else Path.cwd()
+    settings, universe = load_config(config_dir)
+
+    try:
+        snapshot, paths = execute_report(
+            settings=settings,
+            universe=universe,
+            base_dir=base_dir,
+            as_of_date=as_of,
+            generate_pdf=pdf,
+        )
+    except RuntimeError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+
+    typer.echo(f"\nRelatório quinzenal gerado ({snapshot.as_of_date}):")
+    typer.echo(f"  Markdown : {paths.markdown_path}")
+    if paths.pdf_path:
+        typer.echo(f"  PDF      : {paths.pdf_path}")
+    typer.echo("")
+
+
+@app.command()
+def run(
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="Ignora cache Parquet e baixa séries completas novamente."),
+    ] = False,
+    as_of: Annotated[
+        str | None,
+        typer.Option("--as-of", help="Data de corte causal (YYYY-MM-DD). Padrão: último pregão."),
+    ] = None,
+    pdf: Annotated[
+        bool,
+        typer.Option("--pdf/--no-pdf", help="Compila PDF editorial via WeasyPrint além do .md."),
+    ] = True,
+    config_dir: Annotated[
+        Path | None,
+        typer.Option("--config-dir", help="Diretório contendo settings.yaml e universe.yaml."),
+    ] = None,
+) -> None:
+    """Executa o pipeline quinzenal completo e idempotente: fetch -> analyze -> report."""
+    base_dir = config_dir.parent if config_dir is not None else Path.cwd()
+
+    def _on_progress(msg: str, pct: int) -> None:
+        typer.echo(f"[{pct:3d}%] {msg}")
+
+    try:
+        result = run_full_pipeline(
+            base_dir=base_dir,
+            config_dir=config_dir,
+            force_fetch=force,
+            as_of_date=as_of,
+            generate_pdf=pdf,
+            on_progress=_on_progress,
+        )
+    except Exception as exc:  # noqa: BLE001
+        typer.echo(f"Erro no pipeline: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    typer.echo("\n" + "=" * 78)
+    typer.echo(
+        f"RADAR CONCLUÍDO ({result.as_of_date})  |  Config: {result.config_hash}  |  "
+        f"Coleta: {result.fetch_ok}/{result.fetch_total} OK"
+    )
+    typer.echo(
+        f"Sinais ProfitChart: {result.operavel_count} OPERAVEL | "
+        f"{result.monitorar_count} MONITORAR"
+    )
+    typer.echo(f"Markdown : {result.report_paths.markdown_path}")
+    if result.report_paths.pdf_path:
+        typer.echo(f"PDF      : {result.report_paths.pdf_path}")
+    typer.echo("=" * 78 + "\n")
+
+
+@app.command()
+def ui(
+    host: Annotated[
+        str | None,
+        typer.Option("--host", help="Host local de escuta (padrão: 127.0.0.1)."),
+    ] = None,
+    port: Annotated[
+        int | None,
+        typer.Option("--port", "-p", help="Porta local (padrão: settings.yaml -> 8765)."),
+    ] = None,
+    open_browser: Annotated[
+        bool,
+        typer.Option("--open/--no-open", help="Abre o navegador automaticamente ao iniciar."),
+    ] = True,
+    config_dir: Annotated[
+        Path | None,
+        typer.Option("--config-dir", help="Diretório contendo settings.yaml e universe.yaml."),
+    ] = None,
+) -> None:
+    """Inicia a mini interface local minimalista em http://127.0.0.1:8765."""
+    base_dir = config_dir.parent if config_dir is not None else Path.cwd()
+    settings, _ = load_config(config_dir)
+
+    bind_host = host if host is not None else settings.ui.host
+    bind_port = port if port is not None else settings.ui.port
+    url = f"http://{bind_host}:{bind_port}"
+
+    typer.echo(f"Iniciando Radar UI em {url} (Ctrl+C para encerrar)...")
+    if open_browser:
+        def _open_later() -> None:
+            time.sleep(0.8)
+            webbrowser.open(url)
+
+        threading.Thread(target=_open_later, daemon=True).start()
+
+    fastapi_app = create_app(base_dir=base_dir, config_dir=config_dir)
+    uvicorn.run(fastapi_app, host=bind_host, port=bind_port, log_level="warning")
 
 
 if __name__ == "__main__":

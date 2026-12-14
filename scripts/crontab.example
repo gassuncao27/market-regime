@@ -1,0 +1,4 @@
+# Template crontab — Radar de Regimes de Mercado (execução quinzenal: dias 1 e 15 às 08:00)
+# Instale com `crontab -e` substituindo /CAMINHO/PARA/market-regime pelo caminho real do projeto.
+
+0 8 1,15 * * /CAMINHO/PARA/market-regime/scripts/run_radar.sh

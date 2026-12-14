@@ -1,0 +1,380 @@
+@page {
+  size: A4;
+  margin: 18mm 16mm 18mm 16mm;
+  @top-left {
+    content: "RADAR DE REGIMES DE MERCADO";
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+    font-size: 7.5pt;
+    letter-spacing: 0.08em;
+    color: #78716c;
+  }
+  @top-right {
+    content: "RELATÓRIO QUINZENAL";
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+    font-size: 7.5pt;
+    letter-spacing: 0.08em;
+    color: #78716c;
+  }
+  @bottom-left {
+    content: "Sinal limpo • Modelos parcimoniosos • Zero ruído visual";
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+    font-size: 7.5pt;
+    color: #a8a29e;
+  }
+  @bottom-right {
+    content: "Página " counter(page) " de " counter(pages);
+    font-family: "SF Mono", Menlo, Consolas, monospace;
+    font-size: 7.5pt;
+    color: #78716c;
+  }
+}
+
+@page :first {
+  @top-left { content: none; }
+  @top-right { content: none; }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  font-size: 9pt;
+  line-height: 1.45;
+  color: #1c1917;
+  background: #ffffff;
+  margin: 0;
+  padding: 0;
+}
+
+.mono {
+  font-family: "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.num {
+  text-align: right;
+  font-family: "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.center {
+  text-align: center;
+}
+
+/* Cabeçalho Editorial */
+.report-header {
+  border-bottom: 2px solid #1c1917;
+  padding-bottom: 10pt;
+  margin-bottom: 14pt;
+}
+
+.report-kicker {
+  font-size: 7.5pt;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #57534e;
+  margin-bottom: 3pt;
+}
+
+.report-title {
+  font-size: 19pt;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #0c0a09;
+  margin: 0 0 6pt 0;
+}
+
+.report-meta {
+  font-size: 8pt;
+  color: #57534e;
+  display: flex;
+  justify-content: space-between;
+  gap: 10pt;
+}
+
+/* Headline & KPIs */
+.headline-box {
+  background: #fafaf9;
+  border-left: 3px solid #1c1917;
+  padding: 9pt 12pt;
+  margin-bottom: 12pt;
+  font-size: 10pt;
+  font-weight: 600;
+  color: #0c0a09;
+}
+
+.kpi-grid {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 6pt 0;
+  margin: 0 -6pt 14pt -6pt;
+}
+
+.kpi-cell {
+  width: 25%;
+  border: 0.75pt solid #e7e5e4;
+  padding: 7pt 9pt;
+  background: #ffffff;
+  vertical-align: top;
+}
+
+.kpi-label {
+  font-size: 7pt;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #78716c;
+  margin-bottom: 3pt;
+}
+
+.kpi-value {
+  font-size: 13pt;
+  font-weight: 700;
+  color: #0c0a09;
+}
+
+.kpi-sub {
+  font-size: 7.5pt;
+  color: #78716c;
+  margin-top: 2pt;
+}
+
+/* Títulos de Seção */
+h2 {
+  font-size: 11.5pt;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #0c0a09;
+  border-bottom: 0.75pt solid #d6d3d1;
+  padding-bottom: 4pt;
+  margin: 16pt 0 8pt 0;
+  page-break-after: avoid;
+}
+
+h3 {
+  font-size: 9.5pt;
+  font-weight: 700;
+  color: #292524;
+  margin: 12pt 0 5pt 0;
+  page-break-after: avoid;
+}
+
+.page-break {
+  page-break-before: always;
+}
+
+/* Tabelas Sóbrias */
+table.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 10pt;
+  font-size: 7.8pt;
+}
+
+table.data-table th {
+  text-align: left;
+  font-size: 7pt;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #57534e;
+  border-bottom: 1pt solid #1c1917;
+  padding: 4.5pt 4pt;
+  white-space: nowrap;
+}
+
+table.data-table th.num {
+  text-align: right;
+}
+
+table.data-table th.center {
+  text-align: center;
+}
+
+table.data-table td {
+  padding: 4.2pt 4pt;
+  border-bottom: 0.5pt solid #e7e5e4;
+  vertical-align: middle;
+}
+
+table.data-table tr {
+  page-break-inside: avoid;
+}
+
+table.data-table tr:last-child td {
+  border-bottom: 0.75pt solid #d6d3d1;
+}
+
+/* Badges Discretos */
+.badge {
+  display: inline-block;
+  font-family: "SF Mono", Menlo, Consolas, monospace;
+  font-size: 6.8pt;
+  font-weight: 600;
+  padding: 1.5pt 4.5pt;
+  border-radius: 2pt;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.badge-operavel {
+  background: #dcfce7;
+  color: #166534;
+  border: 0.5pt solid #86efac;
+}
+
+.badge-monitorar {
+  background: #fef3c7;
+  color: #92400e;
+  border: 0.5pt solid #fcd34d;
+}
+
+.badge-neutro {
+  background: #f5f5f4;
+  color: #57534e;
+  border: 0.5pt solid #d6d3d1;
+}
+
+.badge-macro {
+  background: #f1f5f9;
+  color: #334155;
+  border: 0.5pt solid #cbd5e1;
+}
+
+.badge-stress {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 0.5pt solid #fca5a5;
+}
+
+.dir-long {
+  color: #166534;
+  font-weight: 700;
+}
+
+.dir-short {
+  color: #991b1b;
+  font-weight: 700;
+}
+
+/* Estado Vazio (Preservar Caixa) */
+.empty-callout {
+  border: 1pt solid #d6d3d1;
+  background: #fafaf9;
+  padding: 11pt 14pt;
+  margin: 8pt 0 12pt 0;
+}
+
+.empty-callout-title {
+  font-size: 9.5pt;
+  font-weight: 700;
+  color: #1c1917;
+  margin-bottom: 3pt;
+}
+
+.empty-callout-body {
+  font-size: 8.3pt;
+  color: #57534e;
+}
+
+/* Fichas Detalhadas */
+.signal-card {
+  border: 0.75pt solid #d6d3d1;
+  border-top: 2pt solid #1c1917;
+  padding: 9pt 11pt;
+  margin-bottom: 10pt;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+.signal-card.is-operavel {
+  border-top-color: #166534;
+}
+
+.signal-card.is-monitorar {
+  border-top-color: #b45309;
+}
+
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  border-bottom: 0.5pt solid #e7e5e4;
+  padding-bottom: 5pt;
+  margin-bottom: 6pt;
+}
+
+.card-ticker {
+  font-size: 11pt;
+  font-weight: 700;
+  color: #0c0a09;
+}
+
+.card-name {
+  font-size: 8.5pt;
+  color: #57534e;
+  margin-left: 6pt;
+  font-weight: 400;
+}
+
+.card-grid {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 7.8pt;
+  margin-bottom: 5pt;
+}
+
+.card-grid td {
+  padding: 2.5pt 4pt 2.5pt 0;
+  vertical-align: top;
+}
+
+.card-label {
+  color: #78716c;
+  font-size: 7pt;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.card-rationale {
+  font-size: 8pt;
+  color: #292524;
+  background: #fafaf9;
+  padding: 4.5pt 7pt;
+  border-left: 2pt solid #a8a29e;
+  margin-top: 4pt;
+}
+
+.proxy-note {
+  font-size: 7.3pt;
+  color: #92400e;
+  margin-top: 4pt;
+}
+
+/* Auditoria */
+.audit-box {
+  background: #fafaf9;
+  border: 0.75pt solid #e7e5e4;
+  padding: 9pt 11pt;
+  font-size: 7.8pt;
+  color: #44403c;
+  page-break-inside: avoid;
+}
+
+.audit-box ul {
+  margin: 4pt 0 0 14pt;
+  padding: 0;
+}
+
+.audit-box li {
+  margin-bottom: 2.5pt;
+}
+
+.footnote {
+  margin-top: 10pt;
+  font-size: 7.5pt;
+  color: #78716c;
+  font-style: italic;
+}

@@ -1,0 +1,220 @@
+"""Testes da mini interface local (`radar ui`): API REST, upload CSV, segurança e lock."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import yaml
+from fastapi.testclient import TestClient
+
+from market_regime.config import AssetConfig, Settings, UniverseConfig
+from market_regime.models.asymmetry import (
+    AnalysisSnapshot,
+    AssetSignal,
+    HorizonStats,
+    MacroSummary,
+)
+from market_regime.ui.server import create_app
+
+
+def _setup_workspace(tmp_path: Path) -> Path:
+    cfg_dir = tmp_path / "config"
+    out_dir = tmp_path / "data" / "outputs"
+    cfg_dir.mkdir(parents=True)
+    out_dir.mkdir(parents=True)
+
+    settings = Settings()
+    universe = UniverseConfig(
+        assets=[
+            AssetConfig(
+                id="EQTL3",
+                ticker_profit="EQTL3",
+                ticker_data="EQTL3.SA",
+                name="Equatorial Energia ON",
+                asset_class="br_equity",
+                role="tradable",
+                currency="BRL",
+            ),
+            AssetConfig(
+                id="VIX",
+                ticker_profit="VIX",
+                ticker_data="^VIX",
+                name="VIX",
+                asset_class="macro_context",
+                role="macro_context",
+                currency="PTS",
+            ),
+        ]
+    )
+    (cfg_dir / "settings.yaml").write_text(
+        yaml.safe_dump(settings.model_dump(mode="json")), encoding="utf-8"
+    )
+    (cfg_dir / "universe.yaml").write_text(
+        yaml.safe_dump(universe.model_dump(mode="json")), encoding="utf-8"
+    )
+
+    snap = AnalysisSnapshot(
+        generated_at="2026-12-12T10:00:00",
+        as_of_date="2026-12-12",
+        config_hash="112233445566",
+        macro=MacroSummary(
+            as_of_date="2026-12-12",
+            total_assets=2,
+            tradable_count=1,
+            macro_count=1,
+            operavel_count=1,
+            monitorar_count=0,
+            neutro_count=0,
+            pct_in_stress=0.5,
+            pct_vol_compressed=0.0,
+            avg_vol_20d_tradable=0.35,
+            regime_changes_10d_count=1,
+            headline="Estresse Moderado — 1 assimetria validada no ProfitChart.",
+        ),
+        signals=[
+            AssetSignal(
+                asset_id="EQTL3",
+                ticker_profit="EQTL3",
+                ticker_data="EQTL3.SA",
+                name="Equatorial Energia ON",
+                asset_class="br_equity",
+                role="tradable",
+                currency="BRL",
+                is_proxy=False,
+                data_source="Direta",
+                as_of_date="2026-12-12",
+                last_close=34.84,
+                regime_label="RANGE__NORMAL",
+                regime_pt="Lateral/Range + Vol Normal",
+                direction="LONG",
+                horizon_10d=HorizonStats(
+                    horizon_days=10,
+                    n_samples=150,
+                    net_median=0.009,
+                    asymmetry_ratio=1.45,
+                ),
+                q_value=0.03,
+                status="OPERAVEL",
+                suggested_weight=0.25,
+                invalidation_price=31.27,
+                invalidation_pct=0.10,
+            )
+        ],
+    )
+    (out_dir / "analysis_2026-12-12.json").write_text(
+        json.dumps(snap.model_dump(mode="json")), encoding="utf-8"
+    )
+    return cfg_dir
+
+
+def test_ui_serves_static_and_status(tmp_path: Path) -> None:
+    cfg_dir = _setup_workspace(tmp_path)
+    client = TestClient(create_app(base_dir=tmp_path, config_dir=cfg_dir))
+
+    r_html = client.get("/")
+    assert r_html.status_code == 200
+    assert "Radar de Regimes" in r_html.text
+
+    assert client.get("/static/styles.css").status_code == 200
+    assert client.get("/static/app.js").status_code == 200
+
+    r_status = client.get("/api/status")
+    assert r_status.status_code == 200
+    data = r_status.json()
+    assert data["universe"]["tradable"] == 1
+    assert data["universe"]["macro"] == 1
+    assert data["analysis"]["as_of_date"] == "2026-12-12"
+    assert len(data["analysis"]["operaveis"]) == 1
+    assert data["analysis"]["operaveis"][0]["ticker_profit"] == "EQTL3"
+
+
+def test_ui_csv_upload_validation_and_security(tmp_path: Path) -> None:
+    cfg_dir = _setup_workspace(tmp_path)
+    client = TestClient(create_app(base_dir=tmp_path, config_dir=cfg_dir))
+
+    valid_csv = (
+        "Data;Abertura;Máxima;Mínima;Fechamento;Volume\n"
+        "09/12/2026;128.100,00;129.500,50;127.800,00;129.200,25;1,5M\n"
+        "10/12/2026;129.200,25;130.000,00;128.900,00;129.850,75;2,3M\n"
+    ).encode()
+
+    res_ok = client.post(
+        "/api/upload-csv",
+        files={"file": ("winfut.csv", valid_csv, "text/csv")},
+    )
+    assert res_ok.status_code == 200
+    body = res_ok.json()
+    assert body["filename"] == "WINFUT.csv"
+    assert body["n_rows"] == 2
+    assert (tmp_path / "data" / "manual" / "WINFUT.csv").exists()
+
+    # Extensão inválida deve ser bloqueada
+    res_ext = client.post(
+        "/api/upload-csv",
+        files={"file": ("script.sh", b"echo hi", "text/plain")},
+    )
+    assert res_ext.status_code == 400
+
+    # Nome inválido / tentativa maliciosa
+    res_bad_name = client.post(
+        "/api/upload-csv",
+        files={"file": ("bad name!.csv", valid_csv, "text/csv")},
+    )
+    assert res_bad_name.status_code == 400
+
+    # Conteúdo CSV corrompido sem colunas obrigatórias deve ser rejeitado
+    res_corrupt = client.post(
+        "/api/upload-csv",
+        files={"file": ("BAD.csv", b"colA;colB\n1;2\n", "text/csv")},
+    )
+    assert res_corrupt.status_code == 400
+    assert not (tmp_path / "data" / "manual" / "BAD.csv").exists()
+
+
+def test_ui_action_report_and_path_traversal_protection(tmp_path: Path) -> None:
+    cfg_dir = _setup_workspace(tmp_path)
+    client = TestClient(create_app(base_dir=tmp_path, config_dir=cfg_dir))
+
+    # Dispara geração de relatório via API
+    r_start = client.post("/api/actions/report")
+    assert r_start.status_code == 202
+    job_id = r_start.json()["job_id"]
+
+    # Aguarda conclusão da thread de background
+    job_state = None
+    for _ in range(50):
+        jr = client.get(f"/api/jobs/{job_id}")
+        assert jr.status_code == 200
+        job_state = jr.json()
+        if job_state["status"] != "running":
+            break
+        time.sleep(0.1)
+
+    assert job_state is not None
+    assert job_state["status"] == "completed", job_state.get("error")
+
+    # Lista e serve relatórios
+    r_list = client.get("/api/reports")
+    assert r_list.status_code == 200
+    reports = r_list.json()["reports"]
+    assert len(reports) == 1
+    assert reports[0]["date"] == "2026-12-12"
+
+    r_pdf = client.get(reports[0]["pdf_url"])
+    assert r_pdf.status_code == 200
+    assert r_pdf.headers["content-type"].startswith("application/pdf")
+    assert r_pdf.content.startswith(b"%PDF-")
+
+    r_md = client.get(reports[0]["md_url"])
+    assert r_md.status_code == 200
+    assert "EQTL3" in r_md.text
+
+    # Proteção contra path traversal e arquivos fora da lista permitida
+    assert client.get("/api/reports/2026-12-12/..%2F..%2Fconfig%2Fsettings.yaml").status_code in (
+        400,
+        404,
+    )
+    assert client.get("/api/reports/invalid-date/radar_2026-12-12.pdf").status_code == 400
+    assert client.get("/api/reports/2026-12-12/secrets.env").status_code == 400

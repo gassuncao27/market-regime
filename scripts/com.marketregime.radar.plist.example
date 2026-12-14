@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Template launchd para macOS — execução quinzenal (dias 1 e 15 às 08:00).
+  Como instalar:
+    1. Copie este arquivo para ~/Library/LaunchAgents/com.marketregime.radar.plist
+    2. Substitua /CAMINHO/PARA/market-regime pelo diretório real do repositório
+    3. Carregue com: launchctl load ~/Library/LaunchAgents/com.marketregime.radar.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.marketregime.radar</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/CAMINHO/PARA/market-regime/scripts/run_radar.sh</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>/CAMINHO/PARA/market-regime</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>DYLD_FALLBACK_LIBRARY_PATH</key>
+    <string>/opt/homebrew/lib:/usr/local/lib</string>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict>
+      <key>Day</key>
+      <integer>1</integer>
+      <key>Hour</key>
+      <integer>8</integer>
+      <key>Minute</key>
+      <integer>0</integer>
+    </dict>
+    <dict>
+      <key>Day</key>
+      <integer>15</integer>
+      <key>Hour</key>
+      <integer>8</integer>
+      <key>Minute</key>
+      <integer>0</integer>
+    </dict>
+  </array>
+
+  <key>StandardOutPath</key>
+  <string>/CAMINHO/PARA/market-regime/logs/launchd_stdout.log</string>
+  <key>StandardErrorPath</key>
+  <string>/CAMINHO/PARA/market-regime/logs/launchd_stderr.log</string>
+</dict>
+</plist>

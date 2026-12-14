@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Radar de Regimes de Mercado — {{ snapshot.as_of_date }}</title>
+  <style>{{ css_inline | safe }}</style>
+</head>
+<body>
+
+  <!-- 1. Cabeçalho & Resumo Executivo -->
+  <header class="report-header">
+    <div class="report-kicker">Research Quantitativo • Cadência Quinzenal • ProfitChart (B3)</div>
+    <h1 class="report-title">Radar de Regimes de Mercado</h1>
+    <div class="report-meta">
+      <span>Data de corte: <strong class="mono">{{ snapshot.as_of_date }}</strong></span>
+      <span>Gerado em: <span class="mono">{{ snapshot.generated_at }}</span></span>
+      <span>Config: <span class="mono">{{ snapshot.config_hash }}</span> • v{{ snapshot.version }}</span>
+    </div>
+  </header>
+
+  <div class="headline-box">
+    {{ macro.headline }}
+  </div>
+
+  <table class="kpi-grid">
+    <tr>
+      <td class="kpi-cell">
+        <div class="kpi-label">Estresse Sistêmico</div>
+        <div class="kpi-value mono">{{ macro.pct_in_stress | pct(0) }}</div>
+        <div class="kpi-sub">Vol comprimida: {{ macro.pct_vol_compressed | pct(0) }}</div>
+      </td>
+      <td class="kpi-cell">
+        <div class="kpi-label">Vol 20d Média (B3)</div>
+        <div class="kpi-value mono">{{ macro.avg_vol_20d_tradable | pct }}</div>
+        <div class="kpi-sub">Transições (10d): {{ macro.regime_changes_10d_count }}</div>
+      </td>
+      <td class="kpi-cell">
+        <div class="kpi-label">Assimetrias Validadas</div>
+        <div class="kpi-value mono">{{ macro.operavel_count }} <span style="font-size:8.5pt;font-weight:400;color:#78716c">/ {{ macro.tradable_count }}</span></div>
+        <div class="kpi-sub">Monitorar: {{ macro.monitorar_count }} • Neutro: {{ macro.neutro_count }}</div>
+      </td>
+      <td class="kpi-cell">
+        <div class="kpi-label">Alocação / Caixa</div>
+        <div class="kpi-value mono">{{ total_weight | pct(0) }} / {{ cash_weight | pct(0) }}</div>
+        <div class="kpi-sub">Exposição nocional alvo</div>
+      </td>
+    </tr>
+  </table>
+
+  <h2>1. Assimetrias Operáveis — ProfitChart</h2>
+  {% if operaveis %}
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>ProfitChart</th>
+        <th class="center">Dir.</th>
+        <th class="center">Fonte</th>
+        <th class="num">Último</th>
+        <th class="num">Peso</th>
+        <th class="num">Invalidação</th>
+        <th class="num">N</th>
+        <th class="num">Med 10d</th>
+        <th class="num">P10 / P90</th>
+        <th class="num">Assim.</th>
+        <th class="num">q-FDR</th>
+        <th>Regime Atual</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in operaveis %}
+      <tr>
+        <td class="mono"><strong>{{ s.ticker_profit }}</strong></td>
+        <td class="center mono {% if s.direction == 'LONG' %}dir-long{% else %}dir-short{% endif %}">{{ s.direction }}</td>
+        <td class="center">{{ s.data_source }}</td>
+        <td class="num">{{ s.last_close | price(s.currency) }}</td>
+        <td class="num"><strong>{{ s.suggested_weight | pct }}</strong></td>
+        <td class="num">{{ s.invalidation_price | price(s.currency) }}</td>
+        <td class="num">{{ s.horizon_10d.n_samples }}</td>
+        <td class="num">{{ s.horizon_10d.net_median | signed_pct }}</td>
+        <td class="num">{{ s.horizon_10d.p10 | signed_pct(0) }} / {{ s.horizon_10d.p90 | signed_pct(0) }}</td>
+        <td class="num">{{ s.horizon_10d.asymmetry_ratio | num }}x</td>
+        <td class="num">{{ s.q_value | num(3) }}</td>
+        <td>{{ s.regime_pt }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-callout">
+    <div class="empty-callout-title">Nenhuma assimetria estatística validada nesta quinzena — manter caixa.</div>
+    <div class="empty-callout-body">
+      "Ficar de fora" é o estado padrão do sistema. Nenhum ativo operável superou simultaneamente os filtros de amostra mínima, retorno líquido de custos, razão de cauda e controle Benjamini-Hochberg FDR.
+    </div>
+  </div>
+  {% endif %}
+
+  <h3>Termômetro Macro — Referências Brasil &amp; Global</h3>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Código</th>
+        <th>Descrição</th>
+        <th class="num">Último</th>
+        <th class="num">Vol 20d</th>
+        <th class="num">Vol Pct</th>
+        <th class="num">P(Estresse)</th>
+        <th>Regime Atual</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for m in macro_highlights %}
+      <tr>
+        <td class="mono"><strong>{{ m.ticker_profit }}</strong></td>
+        <td>{{ m.name }}</td>
+        <td class="num">{{ m.last_close | price(m.currency) }}</td>
+        <td class="num">{{ m.vol_20d | pct }}</td>
+        <td class="num">{{ m.vol_pct | pct(0) }}</td>
+        <td class="num">
+          {% if m.stress_prob is not none and m.stress_prob >= settings.regime.stress_prob_threshold %}
+            <span class="badge badge-stress">{{ m.stress_prob | pct(0) }}</span>
+          {% else %}
+            {{ m.stress_prob | pct(0) }}
+          {% endif %}
+        </td>
+        <td>{{ m.regime_pt }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <!-- 2. Transições de Regime -->
+  <h2>2. Transições de Regime (Últimos 10 Pregões)</h2>
+  {% if transicoes %}
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>ProfitChart</th>
+        <th class="center">Fonte</th>
+        <th class="center">Status</th>
+        <th>Regime Atual</th>
+        <th class="num">Vol 20d</th>
+        <th class="num">Vol Pct</th>
+        <th class="num">P(Estresse)</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for t in transicoes %}
+      <tr>
+        <td class="mono"><strong>{{ t.ticker_profit }}</strong></td>
+        <td class="center">{{ t.data_source }}</td>
+        <td class="center">
+          <span class="badge badge-{{ t.status | lower }}">{{ t.status }}</span>
+        </td>
+        <td>{{ t.regime_pt }}</td>
+        <td class="num">{{ t.vol_20d | pct }}</td>
+        <td class="num">{{ t.vol_pct | pct(0) }}</td>
+        <td class="num">{{ t.stress_prob | pct(0) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>Nenhuma transição de regime detectada nos últimos 10 pregões.</p>
+  {% endif %}
+
+  <!-- 3. Fichas Detalhadas -->
+  <div class="page-break"></div>
+  <h2>3. Fichas Detalhadas dos Sinais (Operáveis e Prioridade de Monitoramento)</h2>
+  {% if detailed_cards %}
+    {% for s in detailed_cards %}
+    <section class="signal-card {% if s.status == 'OPERAVEL' %}is-operavel{% else %}is-monitorar{% endif %}">
+      <div class="card-head">
+        <div>
+          <span class="card-ticker mono">{{ s.ticker_profit }}</span>
+          <span class="card-name">{{ s.name }} • {{ s.data_source }} ({{ s.ticker_data }})</span>
+        </div>
+        <div>
+          {% if s.direction != 'NONE' %}
+            <span class="mono {% if s.direction == 'LONG' %}dir-long{% else %}dir-short{% endif %}" style="margin-right:6pt;">{{ s.direction }}</span>
+          {% endif %}
+          <span class="badge badge-{{ s.status | lower }}">{{ s.status }}</span>
+        </div>
+      </div>
+
+      <table class="card-grid">
+        <tr>
+          <td style="width:34%;">
+            <div class="card-label">Regime &amp; Estresse</div>
+            <div><strong>{{ s.regime_pt }}</strong></div>
+            <div class="mono">P(Estresse): {{ s.stress_prob | pct }} • Vol20: {{ s.vol_20d | pct }} ({{ s.vol_pct | pct(0) }})</div>
+          </td>
+          <td style="width:36%;">
+            <div class="card-label">Evidência Estatística (10d / 20d)</div>
+            {% if s.horizon_10d %}
+              <div class="mono">10d: N={{ s.horizon_10d.n_samples }} • Med {{ s.horizon_10d.net_median | signed_pct }} • Hit {{ s.horizon_10d.hit_rate | pct(0) }} • {{ s.horizon_10d.asymmetry_ratio | num }}x</div>
+              <div class="mono">P10 {{ s.horizon_10d.p10 | signed_pct }} / P90 {{ s.horizon_10d.p90 | signed_pct }} • q={{ s.q_value | num(3) }}</div>
+            {% else %}
+              <div class="mono">Sem amostra condicional</div>
+            {% endif %}
+            {% if s.horizon_20d and s.horizon_20d.n_samples > 0 %}
+              <div class="mono" style="color:#57534e;">20d: Med {{ s.horizon_20d.net_median | signed_pct }} • {{ s.horizon_20d.asymmetry_ratio | num }}x • MWU p={{ s.horizon_20d.mwu_p_value | num(3) }}</div>
+            {% endif %}
+          </td>
+          <td style="width:30%;">
+            <div class="card-label">Plano Operacional</div>
+            <div class="mono">Fechamento: {{ s.last_close | price(s.currency) }}</div>
+            <div class="mono">Peso Nocional: <strong>{{ s.suggested_weight | pct }}</strong></div>
+            <div class="mono">Invalidação: {{ s.invalidation_price | price(s.currency) }} ({{ s.invalidation_pct | pct }})</div>
+          </td>
+        </tr>
+      </table>
+
+      <div class="card-rationale">{{ s.rationale }}</div>
+      {% if s.is_proxy and s.data_source != 'ProfitCSV' %}
+      <div class="proxy-note">
+        Nota de série: análise calculada via proxy ({{ s.ticker_data }}). Para refletir rolagem/juros locais exatos da B3, importe {{ s.ticker_profit }}.csv em data/manual/.
+      </div>
+      {% endif %}
+    </section>
+    {% endfor %}
+  {% else %}
+  <p>Nenhum ativo classificado como OPERAVEL ou MONITORAR nesta data de corte.</p>
+  {% endif %}
+
+  <!-- 4. Painel Completo do Universo -->
+  <div class="page-break"></div>
+  <h2>4. Painel Completo do Universo</h2>
+  {% for grp in universe_groups %}
+    <h3>{{ grp.title }}</h3>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>ProfitChart</th>
+          <th class="center">Fonte</th>
+          <th class="center">Status</th>
+          <th class="num">Último</th>
+          <th class="num">Vol 20d</th>
+          <th class="num">Vol Pct</th>
+          <th class="num">ER 60</th>
+          <th class="num">VR 60</th>
+          <th class="num">Z-Rob</th>
+          <th class="num">P(Est.)</th>
+          <th>Regime</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in grp.signals %}
+        <tr>
+          <td class="mono"><strong>{{ s.ticker_profit }}</strong></td>
+          <td class="center">{{ s.data_source }}</td>
+          <td class="center"><span class="badge badge-{{ s.status | lower }}">{{ s.status }}</span></td>
+          <td class="num">{{ s.last_close | price(s.currency) }}</td>
+          <td class="num">{{ s.vol_20d | pct }}</td>
+          <td class="num">{{ s.vol_pct | pct(0) }}</td>
+          <td class="num">{{ s.er_60 | num }}</td>
+          <td class="num">{{ s.vr_60 | num }}</td>
+          <td class="num">{{ s.z_robust | num }}</td>
+          <td class="num">{{ s.stress_prob | pct(0) }}</td>
+          <td>{{ s.regime_pt }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endfor %}
+
+  <!-- 5. Auditoria -->
+  <h2>5. Auditoria, Parâmetros e Controle de Qualidade</h2>
+  <div class="audit-box">
+    <div>
+      <strong>Config Hash:</strong> <span class="mono">{{ snapshot.config_hash }}</span> &nbsp;|&nbsp;
+      <strong>Cortes OPERAVEL:</strong>
+      <span class="mono">N &ge; {{ settings.asymmetry.min_samples }}</span>,
+      <span class="mono">q-FDR &le; {{ settings.asymmetry.max_fdr_q }}</span>,
+      <span class="mono">Med Líq &ge; {{ settings.asymmetry.min_net_median | pct }}</span>,
+      <span class="mono">Assim. &ge; {{ settings.asymmetry.min_asymmetry_ratio | num }}x</span>
+    </div>
+    <div style="margin-top:3pt;">
+      <strong>Risco &amp; Custos (bps round-trip):</strong>
+      Vol alvo <span class="mono">{{ settings.risk.target_annual_vol | pct }}</span>,
+      Peso máx <span class="mono">{{ settings.risk.max_position_weight | pct }}</span>,
+      Teto portfólio <span class="mono">{{ settings.risk.max_portfolio_exposure | pct }}</span> &nbsp;|&nbsp;
+      Ações <span class="mono">{{ settings.costs_bps.br_equity }}</span>,
+      ETFs <span class="mono">{{ settings.costs_bps.br_etf }}</span>,
+      Juros <span class="mono">{{ settings.costs_bps.br_rates }}</span>,
+      Futuros <span class="mono">{{ settings.costs_bps.br_future }}</span>,
+      Commodities <span class="mono">{{ settings.costs_bps.commodity_future }}</span>
+    </div>
+
+    {% if snapshot.skipped_assets %}
+    <div style="margin-top:5pt;">
+      <strong>Ativos ignorados na análise:</strong>
+      {% for sk in snapshot.skipped_assets %}
+        <span class="mono">{{ sk.asset_id }}</span> ({{ sk.reason }}){% if not loop.last %}; {% endif %}
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if fetch_warnings %}
+    <div style="margin-top:5pt;">
+      <strong>Alertas de qualidade da coleta:</strong>
+      <ul>
+        {% for w in fetch_warnings %}
+        <li><strong class="mono">{{ w.ticker_profit }}</strong> [{{ w.status }}]: {{ w.detail }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+  </div>
+
+  <p class="footnote">
+    Disciplina operacional: sinais gerados no fechamento (D) destinam-se à avaliação/execução no pregão seguinte (D+1), com revisão a cada 10 pregões úteis e respeito rigoroso ao nível de invalidação estatística e à exposição nocional em contratos futuros.
+  </p>
+
+</body>
+</html>

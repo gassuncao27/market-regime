@@ -1,0 +1,111 @@
+# Radar de Regimes de Mercado — Relatório Quinzenal
+
+**Data de corte:** `{{ snapshot.as_of_date }}` | **Gerado em:** `{{ snapshot.generated_at }}` | **Config:** `{{ snapshot.config_hash }}` | **Versão:** `v{{ snapshot.version }}`
+
+---
+
+## 1. Resumo Executivo
+
+> **{{ macro.headline }}**
+
+| Indicador Sistêmico | Valor |
+| :--- | ---: |
+| Ativos Analisados (ProfitChart / Macro) | {{ macro.total_assets }} ({{ macro.tradable_count }} / {{ macro.macro_count }}) |
+| Proporção em Estresse (`STRESS` / `STRESSED`) | {{ macro.pct_in_stress | pct }} |
+| Proporção em Compressão de Vol (`vol_pct <= 15%`) | {{ macro.pct_vol_compressed | pct }} |
+| Volatilidade 20d Média (Operáveis) | {{ macro.avg_vol_20d_tradable | pct }} |
+| Transições de Regime (últimos 10 pregões) | {{ macro.regime_changes_10d_count }} |
+| Exposição Nocional Sugerida / Caixa | {{ total_weight | pct }} / {{ cash_weight | pct }} |
+
+### Termômetro Macro — Referências-Chave
+
+| Código | Classe | Fechamento | Vol 20d | Vol Pct | P(Estresse) | Regime Atual |
+| :--- | :--- | ---: | ---: | ---: | ---: | :--- |
+{% for m in macro_highlights %}
+| `{{ m.ticker_profit }}` | {{ m.asset_class }} | {{ m.last_close | price(m.currency) }} | {{ m.vol_20d | pct }} | {{ m.vol_pct | pct(0) }} | {{ m.stress_prob | pct(0) }} | {{ m.regime_pt }} |
+{% endfor %}
+
+### Tabela de Decisão — Assimetrias Operáveis (ProfitChart)
+
+{% if operaveis %}
+| ProfitChart | Direção | Fonte | Fechamento | Peso Nocional | Invalidação | N | Med Líq 10d | P10 / P90 | Assim. | q-FDR | Regime |
+| :--- | :---: | :---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: | ---: | :--- |
+{% for s in operaveis %}
+| **`{{ s.ticker_profit }}`** | **{{ s.direction }}** | {{ s.data_source }} | {{ s.last_close | price(s.currency) }} | **{{ s.suggested_weight | pct }}** | {{ s.invalidation_price | price(s.currency) }} ({{ s.invalidation_pct | pct }}) | {{ s.horizon_10d.n_samples }} | {{ s.horizon_10d.net_median | signed_pct }} | {{ s.horizon_10d.p10 | signed_pct }} / {{ s.horizon_10d.p90 | signed_pct }} | {{ s.horizon_10d.asymmetry_ratio | num }}x | {{ s.q_value | num(3) }} | {{ s.regime_pt }} |
+{% endfor %}
+{% else %}
+> **Nenhuma assimetria estatística validada nesta quinzena — manter caixa / posições defensivas.**
+> *"Ficar de fora" é o estado padrão do Radar quando os filtros de amostra, liquidez líquida de custos e controle FDR não identificam edge real.*
+{% endif %}
+
+---
+
+## 2. Transições de Regime (Últimos 10 Pregões)
+
+{% if transicoes %}
+| ProfitChart | Fonte | Status | Regime Atual | Vol 20d | Vol Pct | P(Estresse) |
+| :--- | :---: | :---: | :--- | ---: | ---: | ---: |
+{% for t in transicoes %}
+| `{{ t.ticker_profit }}` | {{ t.data_source }} | `{{ t.status }}` | {{ t.regime_pt }} | {{ t.vol_20d | pct }} | {{ t.vol_pct | pct(0) }} | {{ t.stress_prob | pct(0) }} |
+{% endfor %}
+{% else %}
+Nenhuma transição de regime registrada nos últimos 10 pregões.
+{% endif %}
+
+---
+
+## 3. Fichas Detalhadas dos Sinais (`OPERAVEL` e `MONITORAR`)
+
+{% if detailed_cards %}
+{% for s in detailed_cards %}
+### `{{ s.ticker_profit }}` — {{ s.name }} [`{{ s.status }}`]
+- **Execução ProfitChart:** `{{ s.ticker_profit }}` | **Série de dados:** {{ s.data_source }} (`{{ s.ticker_data }}`){% if s.is_proxy and s.data_source != "ProfitCSV" %} *(alerta: série baseada em proxy; para contrato contínuo puro da B3, importe `{{ s.ticker_profit }}.csv` em `data/manual/`)*{% endif %}
+- **Regime Atual:** {{ s.regime_pt }} | **P(Estresse):** {{ s.stress_prob | pct }} | **Vol 20d:** {{ s.vol_20d | pct }} (percentil {{ s.vol_pct | pct(0) }}) | **ER 60d:** {{ s.er_60 | num }} | **Posição Range 60d:** {{ s.range_pos_60d | pct(0) }}
+- **Diagnóstico:** {{ s.rationale }}
+{% if s.horizon_10d %}
+- **Evidência 10d (Quinzena):** N={{ s.horizon_10d.n_samples }} | Mediana Líq: {{ s.horizon_10d.net_median | signed_pct }} | Hit Rate: {{ s.horizon_10d.hit_rate | pct }} | P10 / P90: {{ s.horizon_10d.p10 | signed_pct }} / {{ s.horizon_10d.p90 | signed_pct }} | Assimetria: {{ s.horizon_10d.asymmetry_ratio | num }}x | p={{ s.raw_p_value | num(3) }} | **q-FDR={{ s.q_value | num(3) }}**
+{% endif %}
+{% if s.horizon_20d and s.horizon_20d.n_samples > 0 %}
+- **Confirmação 20d (Mês):** N={{ s.horizon_20d.n_samples }} | Mediana Líq: {{ s.horizon_20d.net_median | signed_pct }} | Hit Rate: {{ s.horizon_20d.hit_rate | pct }} | Assimetria: {{ s.horizon_20d.asymmetry_ratio | num }}x | p-MWU={{ s.horizon_20d.mwu_p_value | num(3) }}
+{% endif %}
+- **Parâmetros Operacionais:** Direção `{{ s.direction }}` | Exposição Nocional: **{{ s.suggested_weight | pct }}** | Fechamento: {{ s.last_close | price(s.currency) }} | Invalidação Estatística: {{ s.invalidation_price | price(s.currency) }} ({{ s.invalidation_pct | pct }})
+
+{% endfor %}
+{% else %}
+Nenhum ativo classificado como `OPERAVEL` ou `MONITORAR` nesta data de corte.
+{% endif %}
+
+---
+
+## 4. Painel Completo do Universo
+
+{% for grp in universe_groups %}
+### {{ grp.title }}
+
+| ProfitChart | Fonte | Status | Fechamento | Vol 20d | Vol Pct | ER 60d | VR 60d | Z-Rob | P(Est.) | Regime |
+| :--- | :---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+{% for s in grp.signals %}
+| `{{ s.ticker_profit }}` | {{ s.data_source }} | `{{ s.status }}` | {{ s.last_close | price(s.currency) }} | {{ s.vol_20d | pct }} | {{ s.vol_pct | pct(0) }} | {{ s.er_60 | num }} | {{ s.vr_60 | num }} | {{ s.z_robust | num }} | {{ s.stress_prob | pct(0) }} | {{ s.regime_pt }} |
+{% endfor %}
+
+{% endfor %}
+
+---
+
+## 5. Auditoria, Parâmetros e Disciplina Operacional
+
+- **Hash da Configuração:** `{{ snapshot.config_hash }}`
+- **Critérios de Aprovação (`OPERAVEL`):** `N >= {{ settings.asymmetry.min_samples }}` | `q-FDR <= {{ settings.asymmetry.max_fdr_q }}` | `Mediana Líq >= {{ settings.asymmetry.min_net_median | pct }}` | `Assimetria >= {{ settings.asymmetry.min_asymmetry_ratio | num }}x`
+- **Gestão de Risco:** Alvo de vol anual por posição `{{ settings.risk.target_annual_vol | pct }}` | Peso máximo individual `{{ settings.risk.max_position_weight | pct }}` | Teto de exposição nocional `{{ settings.risk.max_portfolio_exposure | pct }}` | Invalidação `{{ settings.risk.invalidation_vol_multiple | num(1) }}x Vol 10d`
+- **Custos Round-Trip Assumidos (bps):** Ações BR `{{ settings.costs_bps.br_equity }}` | ETFs BR `{{ settings.costs_bps.br_etf }}` | Juros BR `{{ settings.costs_bps.br_rates }}` | Futuros B3 `{{ settings.costs_bps.br_future }}` | Commodities `{{ settings.costs_bps.commodity_future }}`
+{% if snapshot.skipped_assets %}
+- **Ativos Ignorados na Análise:** {% for sk in snapshot.skipped_assets %}`{{ sk.asset_id }}` ({{ sk.reason }}){% if not loop.last %}, {% endif %}{% endfor %}
+{% endif %}
+{% if fetch_warnings %}
+- **Alertas de Qualidade de Dados (Última Coleta):**
+{% for w in fetch_warnings %}
+  - `{{ w.ticker_profit }}` [{{ w.status }}]: {{ w.detail }}
+{% endfor %}
+{% endif %}
+
+> *Nota de Disciplina: Execute entradas no pregão seguinte (`D+1`), respeite o teto nocional em futuros e encerre a posição se o nível de invalidação for rompido ou na próxima revisão quinzenal (`10 pregões`).*

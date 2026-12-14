@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Radar de Regimes de Mercado</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-kicker">Terminal Quantitativo • ProfitChart (B3)</div>
+        <h1 class="brand-title">Radar de Regimes</h1>
+      </div>
+      <div class="topbar-actions">
+        <span id="meta-pill" class="meta-pill mono" title="Versão e hash da configuração">—</span>
+        <button id="theme-toggle" type="button" class="btn-ghost" aria-label="Alternar tema claro/escuro">
+          Tema
+        </button>
+        <button id="btn-run" type="button" class="btn-primary" data-action="run">
+          Executar Radar
+        </button>
+      </div>
+    </header>
+
+    <section class="action-strip" aria-label="Ações individuais">
+      <div class="action-buttons">
+        <button type="button" class="btn-secondary" data-action="fetch">Atualizar Dados</button>
+        <button type="button" class="btn-secondary" data-action="analyze">Analisar Regimes</button>
+        <button type="button" class="btn-secondary" data-action="backtest">Rodar Backtest</button>
+        <button type="button" class="btn-secondary" data-action="report">Gerar Relatório</button>
+      </div>
+      <div id="status-line" class="status-line" role="status" aria-live="polite">
+        <span id="status-dot" class="status-dot idle" aria-hidden="true"></span>
+        <span id="status-text">Pronto para execução.</span>
+      </div>
+    </section>
+
+    <details id="log-drawer" class="log-drawer">
+      <summary>Log da execução</summary>
+      <pre id="log-output" class="log-output mono">Nenhuma ação executada nesta sessão.</pre>
+    </details>
+
+    <main class="content">
+      <section class="panel" aria-labelledby="signal-heading">
+        <div class="panel-head">
+          <div>
+            <h2 id="signal-heading" class="panel-title">Último Sinal da Quinzena</h2>
+            <p id="macro-headline" class="panel-subtitle">Carregando diagnóstico...</p>
+          </div>
+          <span id="as-of-badge" class="pill mono">—</span>
+        </div>
+
+        <div class="kpi-row">
+          <div class="kpi">
+            <span class="kpi-label">Estresse Sistêmico</span>
+            <strong id="kpi-stress" class="kpi-value mono">—</strong>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Vol 20d Média</span>
+            <strong id="kpi-vol" class="kpi-value mono">—</strong>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Operáveis / Monitorar</span>
+            <strong id="kpi-counts" class="kpi-value mono">—</strong>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Alocação / Caixa</span>
+            <strong id="kpi-alloc" class="kpi-value mono">—</strong>
+          </div>
+        </div>
+
+        <div id="signals-container" class="signals-container">
+          <p class="muted">Aguardando primeira análise.</p>
+        </div>
+      </section>
+
+      <div class="two-col">
+        <section class="panel" aria-labelledby="reports-heading">
+          <div class="panel-head">
+            <div>
+              <h2 id="reports-heading" class="panel-title">Estante de Relatórios</h2>
+              <p class="panel-subtitle">Edições quinzenais em PDF e Markdown</p>
+            </div>
+            <span id="reports-count" class="pill mono">0</span>
+          </div>
+          <div id="reports-list" class="reports-list">
+            <p class="muted">Nenhum relatório gerado ainda.</p>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="csv-heading">
+          <div class="panel-head">
+            <div>
+              <h2 id="csv-heading" class="panel-title">CSV do ProfitChart</h2>
+              <p class="panel-subtitle">Séries contínuas B3 em <code class="mono">data/manual/</code></p>
+            </div>
+          </div>
+
+          <label id="dropzone" class="dropzone" for="csv-input">
+            <input id="csv-input" type="file" accept=".csv,text/csv" class="sr-only">
+            <span class="dropzone-title">Arraste um CSV ou clique para selecionar</span>
+            <span class="dropzone-hint mono">Ex.: WINFUT.csv, WDOFUT.csv, IMAB11.csv</span>
+          </label>
+          <p id="upload-feedback" class="upload-feedback" role="status" aria-live="polite"></p>
+
+          <div class="manual-list-wrap">
+            <span class="mini-label">CSVs ativos localmente</span>
+            <ul id="manual-csv-list" class="manual-csv-list mono">
+              <li class="muted">Nenhum CSV manual importado.</li>
+            </ul>
+          </div>
+        </section>
+      </div>
+
+      <section id="backtest-bar" class="backtest-bar" hidden>
+        <span class="mini-label">Último Backtest Walk-Forward</span>
+        <span id="backtest-summary" class="mono"></span>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>Execução estritamente local (<code class="mono">127.0.0.1</code>)</span>
+      <span id="fetch-meta" class="mono">—</span>
+    </footer>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

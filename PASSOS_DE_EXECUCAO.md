@@ -6,11 +6,17 @@
 
 ## Visão Geral do Progresso
 
+### Fase 1 — Core Quantitativo, ProfitChart (Brasil + Macro/Futuros), Relatórios e Mini UI
 - [x] **Passo 1:** Fundação do Projeto, Configuração e Pipeline de Dados Líquidos
 - [x] **Passo 2:** Modelos Parcimoniosos de Volatilidade, Range e Detecção de Regime
 - [x] **Passo 3:** Motor de Assimetria Estatística, Filtros FDR e Sizing
 - [x] **Passo 4:** Backtest Walk-Forward de Sanidade e Diagnóstico Quantitativo
-- [x] **Passo 5:** Relatório Quinzenal Sóbrio (Markdown + PDF/WeasyPrint), Mini Interface Minimalista (`radar ui`) e Automação CLI/Cron. Relatório gerado na interface também.
+- [x] **Passo 5:** Relatório Quinzenal Sóbrio (Markdown + PDF/WeasyPrint), Mini Interface Minimalista (`radar ui`) e Automação CLI/Cron
+
+### Fase 2 — Expansão para os 12 Principais BDRs Líquidos (B3 / ProfitChart)
+- [ ] **Passo 2.1:** Universo dos 12 BDRs Líquidos (`br_bdr`), Custos e Validação Empírica de Dados
+- [ ] **Passo 2.2:** Controle de Concentração por Classe, Diagnóstico Cambial (`fx_corr_60d`) e Backtest Walk-Forward
+- [ ] **Passo 2.3:** Relatório Quinzenal e Mini UI Segmentados (Brasil vs. BDRs) + Validação Ponta a Ponta. Relatório gerado na interface também.
 
 ---
 
@@ -201,6 +207,86 @@ Construir o gerador de relatórios quinzenais (Markdown e PDF com estética edit
 
 ---
 
+## Fase 2 — Expansão para BDRs Líquidos (B3 / ProfitChart)
+
+### Passo 2.1 — Universo dos 12 BDRs Líquidos (`br_bdr`), Custos e Validação Empírica de Dados
+
+**Status:** `[ ] Pendente`
+
+#### Objetivo
+Adicionar a nova classe `br_bdr` com os **12 principais BDRs líquidos da B3/ProfitChart** (mesma quantidade das 12 ações brasileiras), custos transacionais conservadores e validação empírica real da qualidade das séries históricas no Yahoo Finance.
+
+#### Entregáveis (Arquivos)
+- Atualização de `src/market_regime/config.py` (incluir `"br_bdr"` em `AssetClass`, `br_bdr: float = 20.0` em `CostsBpsConfig`, `max_class_exposure: float = 0.50` em `RiskConfig`)
+- Atualização de `config/settings.yaml` (adicionar `costs_bps.br_bdr: 20.0` e `risk.max_class_exposure: 0.50`)
+- Atualização de `config/universe.yaml` (adicionar os 12 BDRs `tradable`: `AAPL34`, `MSFT34`, `GOGL34`, `AMZO34`, `M1TA34`, `NVDC34`, `TSLA34`, `NFLX34`, `MELI34`, `BERK34`, `JPMC34`, `COCA34`)
+- Atualização de `tests/test_data.py` (validar carga da classe `br_bdr`, contagem paritária de 12 ações BR e 12 BDRs, e custo `costs_bps.for_class("br_bdr")`)
+
+#### Tarefas Técnicas
+1. Estender o schema Pydantic em `config.py` mantendo compatibilidade total com configurações existentes.
+2. Cadastrar os 12 BDRs em `config/universe.yaml` com `ticker_profit` exato da B3, `ticker_data` com sufixo `.SA`, `asset_class: br_bdr`, `role: tradable`, `currency: BRL` e `is_proxy: false`.
+3. Executar `radar fetch` real sobre os 12 BDRs e auditar individualmente cada série Parquet (histórico mínimo, gaps, preços congelados/stale e splits mal ajustados no Yahoo Finance).
+4. Caso algum dos 12 BDRs apresente falha grave de dados no Yahoo Finance (ex.: 404 ou janela congelada longa), documentar no Registro de Progresso e substituir por BDR líquido equivalente com série limpa (mantendo exatamente 12 BDRs).
+
+#### Critérios de Aceitação (Definition of Done)
+- [ ] `pytest tests/test_data.py` passa 100% validando a classe `br_bdr` e os 12 ativos.
+- [ ] `ruff check src tests` passa sem erros.
+- [ ] `radar fetch` baixa e valida todos os 46 ativos (39 ProfitChart + 7 macro) com `0 ERROR` e os 12 BDRs auditados empiricamente em `data/raw/`.
+
+---
+
+### Passo 2.2 — Controle de Concentração por Classe, Diagnóstico Cambial (`fx_corr_60d`) e Backtest Walk-Forward
+
+**Status:** `[ ] Pendente`
+
+#### Objetivo
+Proteger a carteira contra concentração excessiva em um único bloco (ex.: só Big Tech/Dólar ou só Brasil), expor a sensibilidade cambial causal (`fx_corr_60d`) de cada ativo e validar o ganho (ou custo) real da inclusão dos 12 BDRs via backtest *walk-forward* com CDI no caixa.
+
+#### Entregáveis (Arquivos)
+- Atualização de `src/market_regime/models/asymmetry.py` (aplicação do teto `max_class_exposure` por `asset_class` antes do teto global de portfólio + campo `fx_corr_60d: float | None` em `AssetSignal` + resumo de alocação por bloco no `MacroSummary`)
+- Atualização de `src/market_regime/backtest/walkforward.py` (garantir respeito ao `max_class_exposure` no rebalanceamento walk-forward)
+- Atualização de `tests/test_no_lookahead.py` (provar causalidade estrita da correlação cambial rolling `fx_corr_60d`)
+- Atualização de `tests/test_asymmetry.py` e `tests/test_backtest.py` (testar teto por classe `max_class_exposure`, isolamento de custos `br_bdr` e comportamento do portfólio combinado)
+
+#### Tarefas Técnicas
+1. **Correlação Cambial Causal (`fx_corr_60d`):** calcular correlação rolling de 60 pregões entre os log-retornos diários do ativo e a série do dólar (`WDOFUT` / `USDBRL=X`) alinhada estritamente em datas `<= as_of_date`, retornando `None` se a série de dólar não estiver disponível (degradação graciosa em testes isolados).
+2. **Teto de Exposição por Classe (`max_class_exposure`):** dentro de `apply_fdr_and_classify`, após calcular os pesos individuais por *vol-targeting*, escalar proporcionalmente qualquer `asset_class` cuja soma de pesos `OPERAVEL` ultrapasse `settings.risk.max_class_exposure` (ex.: `50%`) — e em seguida aplicar o teto global `max_portfolio_exposure` (`100%`).
+3. **Validação Walk-Forward Empírica:** rodar `radar analyze` e `radar backtest --sensitivity` sobre o universo expandido (39 ativos `tradable` com CDI no caixa) e comparar objetivamente CAGR, Sharpe (ex. CDI), Volatilidade, Max Drawdown, Hit Rate e Payoff contra o baseline da Fase 1 (`+12.86% a.a.`, Sharpe `0.32`, Max DD `-17.03%`).
+
+#### Critérios de Aceitação (Definition of Done)
+- [ ] `pytest` completo passa 100% (incluindo prova de zero *look-ahead bias* para `fx_corr_60d` e teste unitário do teto por classe `max_class_exposure`).
+- [ ] `ruff check src tests` passa sem erros.
+- [ ] `radar analyze` e `radar backtest` executam sobre os 46 ativos reais e os resultados comparativos Fase 1 vs. Fase 2 ficam registrados na tabela de progresso abaixo.
+
+---
+
+### Passo 2.3 — Relatório Quinzenal e Mini UI Segmentados (Brasil vs. BDRs) + Validação Ponta a Ponta
+
+**Status:** `[ ] Pendente`
+
+#### Objetivo
+Integrar o bloco de BDRs com total clareza editorial no relatório quinzenal (Markdown + PDF WeasyPrint) e na mini interface (`radar ui`), mantendo zero ruído visual e fechando a documentação atualizada.
+
+#### Entregáveis (Arquivos)
+- Atualização de `src/market_regime/reporting/generator.py` (registrar `"br_bdr": "BDRs Líquidos (EUA na B3)"` em `_CLASS_LABELS`, adicionar resumo de alocação por bloco Brasil/BDRs/Futuros-ETFs/Caixa no contexto e incluir custo `br_bdr` na auditoria)
+- Atualização de `src/market_regime/reporting/templates/report.md.j2` e `src/market_regime/reporting/templates/report.html.j2` (exibir bloco dedicado de BDRs no painel do universo, `FX 60d` nas fichas/tabelas e quebra de alocação por bloco no Resumo Executivo)
+- Atualização de `src/market_regime/ui/server.py`, `src/market_regime/ui/static/index.html`, `styles.css` e `app.js` (expor `asset_class` e `fx_corr_60d` no `/api/status`, adicionar filtro limpo `Todos | Ações BR | BDRs | Futuros/ETFs` no cartão de sinais e exibir contagem de BDRs no resumo do universo)
+- Atualização de `README.md`, `tests/test_reporting.py` e `tests/test_ui.py`
+
+#### Tarefas Técnicas
+1. **Relatório Sóbrio:** garantir que o PDF gerado pelo WeasyPrint continue limpo, legível e bem paginado com os 46 ativos (sem estourar largura de tabela nem quebrar fichas no meio da página).
+2. **Mini UI Minimalista:** adicionar filtro segmentado discreto (mesmo padrão visual do seletor `PDF | Markdown`) no painel de sinais `OPERAVEL` e badge discreto indicando a classe (`Ação BR`, `BDR`, `Futuro`, `ETF`) + leitura de `FX 60d` para BDRs.
+3. **Validação End-to-End:** rodar `radar run` completo e confirmar geração limpa de `reports/YYYY-MM-DD/radar_YYYY-MM-DD.{md,pdf}` com os 46 ativos e abertura funcional dentro do visualizador interno da UI.
+
+#### Critérios de Aceitação (Definition of Done)
+- [ ] `pytest` completo (toda a suíte) passa 100%.
+- [ ] `ruff check src tests` passa sem erros.
+- [ ] `radar run` executa de ponta a ponta com os 46 ativos, gerando `.md` e `.pdf` válidos contendo o bloco **BDRs Líquidos (EUA na B3)** e correlação cambial `FX 60d`.
+- [ ] `radar ui` exibe filtro por classe nos sinais, curva de backtest atualizada e visualizador interno do novo relatório.
+- [ ] `README.md` atualizado refletindo o universo expandido (Ações BR + 12 BDRs + Futuros/ETFs + Macro).
+
+---
+
 ## Registro de Progresso e Decisões
 
 > **Regra:** Ao finalizar cada passo, o agente deve adicionar uma linha abaixo com a data, resumo do que foi entregue, eventuais decisões técnicas relevantes e confirmação dos testes executados.
@@ -213,3 +299,5 @@ Construir o gerador de relatórios quinzenais (Markdown e PDF com estética edit
 | 2026-12-12 | 3 | Concluído | Motor de assimetria causal em `asymmetry.py` (distribuição condicional 10d/20d com embargo de 20d e espaçamento mínimo de 10d, teste Wilcoxon com correção 2x para seleção bidirecional, Mann-Whitney U diagnóstico, Benjamini-Hochberg FDR restrito a ativos `tradable`, classificação `OPERAVEL`/`MONITORAR`/`NEUTRO`/`MACRO`, *vol-target sizing* com cap de portfólio e nível de invalidação estatística) + comando CLI `radar analyze` exportando JSON e Parquet de features. | `pytest` (27 passed), `ruff check` (0 erros), `radar analyze` nos 34 ativos reais (`analysis_2026-12-12.json` gerado) |
 | 2026-12-12 | 4 | Concluído | Simulador walk-forward causal em `backtest/walkforward.py` (somente `tradable`, rebalanceamento configurável, lag `D+1`, custos por classe proporcionais ao turnover, caixa 0% conservador, comparação com `BOVA11`/`IVVB11`/Equal-Weight e grade de sensibilidade) + CLI `radar backtest` gerando `.md` e `.json`. Resultado real OOS 2017–2026 (10d): CAGR +7.74%, Vol 12.17%, Sharpe 0.67, Max DD -21.85% (vs BOVA11 -46.93%), Hit Rate 54.4%, Payoff 1.50x; sensibilidade revelou forte ganho em cadências 15d (Sharpe 1.40, CAGR +24.66%) e 20d (Sharpe 1.19, CAGR +22.62%). | `pytest` (31 passed), `ruff check` (0 erros), `radar backtest --sensitivity` (`backtest_2026-12-11.md/.json`) |
 | 2026-12-14 | 5 | Concluído | Gerador de relatórios editorial sóbrio (`reporting/generator.py` + templates `report.md.j2`, `report.html.j2`, `report.css` com auto-configuração de `DYLD_FALLBACK_LIBRARY_PATH` para WeasyPrint no macOS), pipeline unificado idempotente (`pipeline.py`), mini interface minimalista local (`ui/server.py` + HTML/CSS/JS puros com modo claro/escuro, trava contra concorrência, upload validado de CSV ProfitChart e proteção contra *path traversal*), CLI completa (`radar report`, `radar run`, `radar ui`), scripts `run_radar.sh` / `launchd` / `cron` e `README.md`. | `pytest` (37 passed), `ruff check` (0 erros), `radar run` ponta a ponta (`34/34 OK`, `radar_2026-12-14.md` e `.pdf` gerados) |
+| 2026-12-14 | 5+ | Concluído | Melhorias pós-Fase 1: remuneração de caixa ocioso em 100% CDI (`data/cdi.py` com BCB SGS 12 + fallback histórico anual BR, Sharpe em excesso sobre CDI -> CAGR `+12.86%`, Sharpe `0.32`, Max DD `-17.03%` vs BOVA11 `+10.38%` / `0.16` / `-46.93%`), modal com gráfico SVG interativo da curva de capital (`Radar` vs `BOVA11`/`IVVB11`/`CDI`) e visualizador interno de relatórios PDF/Markdown na mini UI. | `pytest` (39 passed), `ruff check` (0 erros) |
+| 2026-12-14 | F2-Plan | Concluído | Adição da **Fase 2** (expansão para os 12 principais BDRs líquidos na B3/ProfitChart, teto por classe, correlação cambial causal `fx_corr_60d` e segmentação no relatório/UI) em `PLANO_DO_PROJETO.md` e em 3 passos (`2.1`, `2.2`, `2.3`) no `PASSOS_DE_EXECUCAO.md`. | N/A |

@@ -217,3 +217,44 @@ Qualquer agente que atuar neste projeto **DEVE** seguir estas regras sem exceç�
 5. **Reprodutibilidade e Parametrização:** Nenhum *magic number* no código — todos os parâmetros de janelas, thresholds e custos devem viver em `config/settings.yaml` e ser validados via `config.py`.
 6. **Testes Antes de Concluir:** Todo passo ou alteração só é considerado concluído após `pytest` passar 100% e o código estar limpo (`ruff check`).
 7. **Manutenção do Progresso:** Ao concluir qualquer etapa ou subitem, atualizar os checkboxes (`[x]`) e o breve registro de decisões/notas no final de `PASSOS_DE_EXECUCAO.md`.
+
+---
+
+## 8. Fase 2 — Expansão para BDRs Líquidos na B3 (ProfitChart)
+
+Com a **Fase 1 concluída** (34 ativos — 12 ações BR, futuros/ETFs B3, contexto macro, backtest *walk-forward* com CDI no caixa, relatório PDF/Markdown e mini interface `radar ui` com visualizador interno e curva de capital), a **Fase 2** expande o universo operável para incluir os **12 principais BDRs líquidos da B3**, espelhando exatamente a mesma quantidade de empresas individuais do bloco brasileiro (`12 Ações BR` + `12 BDRs` = 24 empresas individuais, além de futuros, juros e ETFs).
+
+### 8.1 Tese e Diversificação Real no ProfitChart
+- Permite capturar regimes e assimetrias estatísticas nas maiores empresas globais **diretamente no ProfitChart (em BRL, sem conta no exterior)**, descorrelacionando o portfólio do risco puramente doméstico Brasil.
+- O universo total passa de **34** para **46 ativos** (**39 `tradable`** + **7 `macro_context`**).
+
+### 8.2 Universo de 12 BDRs Líquidos (`asset_class: br_bdr`, `role: tradable`)
+
+Selecionados por liquidez na B3 e equilíbrio setorial (Big Tech, Semicondutores, E-commerce/LatAm, Mídia, Finanças/Holding e Consumo Defensivo):
+
+| Código ProfitChart | Série de Dados (`ticker_data`) | Empresa | Setor / Papel no Portfólio |
+| :--- | :--- | :--- | :--- |
+| `AAPL34` | `AAPL34.SA` | Apple Inc. | Big Tech / Hardware & Serviços |
+| `MSFT34` | `MSFT34.SA` | Microsoft Corp. | Big Tech / Cloud & Software |
+| `GOGL34` | `GOGL34.SA` | Alphabet Inc. (Google) | Big Tech / Busca, Cloud & IA |
+| `AMZO34` | `AMZO34.SA` | Amazon.com Inc. | Big Tech / Cloud & E-commerce |
+| `M1TA34` | `M1TA34.SA` | Meta Platforms Inc. | Big Tech / Publicidade Digital |
+| `NVDC34` | `NVDC34.SA` | NVIDIA Corp. | Semicondutores & Infraestrutura IA |
+| `TSLA34` | `TSLA34.SA` | Tesla Inc. | Veículos Elétricos / Alta Beta |
+| `NFLX34` | `NFLX34.SA` | Netflix Inc. | Mídia & Streaming |
+| `MELI34` | `MELI34.SA` | MercadoLibre Inc. | E-commerce & Fintech LatAm |
+| `BERK34` | `BERK34.SA` | Berkshire Hathaway | Holding Diversificada / Valor |
+| `JPMC34` | `JPMC34.SA` | JPMorgan Chase & Co. | Bancos & Ciclo de Juros EUA |
+| `COCA34` | `COCA34.SA` | The Coca-Cola Co. | Consumo Básico / Defensivo |
+
+> **Regra Empírica de Qualidade:** Caso algum ticker `.SA` de BDR apresente histórico curto (`< 756 pregões`), splits corrompidos ou janelas congeladas no Yahoo Finance durante a validação do Passo 2.1, o ativo deve ser documentado e substituído por outro BDR líquido equivalente (ou complementado via CSV do ProfitChart em `data/manual/`).
+
+### 8.3 Rigor Quantitativo Específico de BDRs
+BDRs negociados na B3 em reais carregam **dupla exposição (ativo EUA + câmbio USD/BRL)** e *spread* ligeiramente maior que blue chips locais. Para evitar armadilhas reais de alocação:
+
+1. **Custos Dedicados (`costs_bps.br_bdr`):** configurar `20.0 bps` round-trip em `config/settings.yaml` (mais conservador que os `15.0 bps` de `br_equity`), exigindo edge líquido genuíno acima do *spread* de BDRs.
+2. **Diagnóstico de Sensibilidade Cambial (`fx_corr_60d`):** calcular de forma **100% causal** a correlação rolling de 60 pregões entre os log-retornos do ativo e o câmbio (`WDOFUT` / `USDBRL=X`), exibida nas fichas e tabelas de BDRs para evidenciar quando o movimento está sendo puxado pelo dólar.
+3. **Teto de Exposição por Classe (`risk.max_class_exposure`):** adicionar limite máximo configurável por classe de ativo (ex.: `50%` máximo em `br_bdr` e `50%` máximo em `br_equity`), impedindo que uma alta sincronizada de Big Techs ou de dólar concentre 100% da carteira em um único fator de risco — mantendo o teto global (`max_portfolio_exposure: 1.00`) e o controle **Benjamini-Hochberg FDR** sobre todos os 39 ativos `tradable`.
+4. **Visibilidade Segmentada (Relatório + Mini UI):**
+   - Novo bloco dedicado **"BDRs Líquidos (EUA na B3)"** no relatório Markdown/PDF e resumo de alocação por bloco (`Brasil` vs. `BDRs` vs. `Futuros/ETFs` vs. `Caixa`).
+   - Filtro rápido de classe (`Todos` | `Ações BR` | `BDRs` | `Futuros/ETFs`) na tabela de sinais da mini interface `radar ui` e indicador de alocação por bloco.

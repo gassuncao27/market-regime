@@ -115,10 +115,58 @@
       </div>
 
       <section id="backtest-bar" class="backtest-bar" hidden>
-        <span class="mini-label">Último Backtest Walk-Forward</span>
-        <span id="backtest-summary" class="mono"></span>
+        <div class="backtest-bar-info">
+          <span class="mini-label">Último Backtest Walk-Forward</span>
+          <span id="backtest-summary" class="mono"></span>
+        </div>
+        <button id="btn-open-backtest" type="button" class="btn-secondary">
+          Ver Curva &amp; Comparativo
+        </button>
       </section>
     </main>
+
+    <dialog id="backtest-dialog" class="bt-dialog" aria-labelledby="bt-dialog-title">
+      <div class="bt-dialog-head">
+        <div>
+          <h2 id="bt-dialog-title" class="panel-title">Curva de Capital — Walk-Forward</h2>
+          <p id="bt-dialog-sub" class="panel-subtitle">—</p>
+        </div>
+        <button id="btn-close-backtest" type="button" class="btn-ghost" aria-label="Fechar janela">
+          Fechar
+        </button>
+      </div>
+
+      <div class="bt-legend-row">
+        <div class="bt-legend">
+          <span class="legend-item"><i class="swatch swatch-radar"></i>Radar (com CDI)</span>
+          <span class="legend-item"><i class="swatch swatch-bova"></i>BOVA11</span>
+          <span class="legend-item"><i class="swatch swatch-ivvb"></i>IVVB11</span>
+          <span class="legend-item"><i class="swatch swatch-cdi"></i>CDI</span>
+        </div>
+        <span id="bt-hover-readout" class="bt-hover-readout mono">Passe o mouse sobre a curva</span>
+      </div>
+
+      <div id="bt-chart-wrap" class="bt-chart-wrap"></div>
+
+      <div class="bt-section-title">Comparativo de Desempenho (Mesma Janela Fora da Amostra)</div>
+      <div class="signals-table-wrap">
+        <table class="signals-table">
+          <thead>
+            <tr>
+              <th>Portfólio</th>
+              <th class="num">Ret. Total</th>
+              <th class="num">CAGR (a.a.)</th>
+              <th class="num">Vol Anual</th>
+              <th class="num">Sharpe (ex. CDI)</th>
+              <th class="num">Max DD</th>
+            </tr>
+          </thead>
+          <tbody id="bt-compare-body"></tbody>
+        </table>
+      </div>
+
+      <div id="bt-ops-grid" class="bt-ops-grid mono"></div>
+    </dialog>
 
     <footer class="footer">
       <span>Execução estritamente local (<code class="mono">127.0.0.1</code>)</span>

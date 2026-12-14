@@ -218,3 +218,39 @@ def test_ui_action_report_and_path_traversal_protection(tmp_path: Path) -> None:
     )
     assert client.get("/api/reports/invalid-date/radar_2026-12-12.pdf").status_code == 400
     assert client.get("/api/reports/2026-12-12/secrets.env").status_code == 400
+
+
+def test_ui_backtest_endpoint_returns_404_then_payload(tmp_path: Path) -> None:
+    cfg_dir = _setup_workspace(tmp_path)
+    client = TestClient(create_app(base_dir=tmp_path, config_dir=cfg_dir))
+
+    assert client.get("/api/backtest").status_code == 404
+
+    sample_bt = {
+        "rebalance_days": 10,
+        "execution_lag_days": 1,
+        "cash_assumption": "Caixa remunerado a 100% CDI",
+        "strategy": {
+            "start_date": "2017-01-16",
+            "end_date": "2026-12-11",
+            "total_return": 1.85,
+            "cagr": 0.115,
+            "annual_vol": 0.12,
+            "sharpe": 0.45,
+            "max_drawdown": -0.18,
+            "n_trades": 200,
+        },
+        "benchmarks": [],
+        "equity_curve": [
+            {"date": "2017-01-16", "equity": 1.0, "bova11": 1.0, "ivvb11": 1.0, "cdi": 1.0},
+            {"date": "2026-12-11", "equity": 2.85, "bova11": 2.62, "ivvb11": 5.97, "cdi": 2.45},
+        ],
+    }
+    (tmp_path / "data" / "outputs" / "backtest_2026-12-11.json").write_text(
+        json.dumps(sample_bt), encoding="utf-8"
+    )
+    res = client.get("/api/backtest")
+    assert res.status_code == 200
+    payload = res.json()
+    assert len(payload["equity_curve"]) == 2
+    assert payload["equity_curve"][-1]["bova11"] == 2.62

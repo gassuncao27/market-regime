@@ -112,6 +112,8 @@ class BacktestConfig(BaseModel):
     rebalance_days: int = Field(default=10, ge=1)
     burn_in_days: int = Field(default=504, ge=60)
     execution_lag_days: int = Field(default=1, ge=1)
+    remunerate_cash_cdi: bool = True
+    fallback_cdi_annual_rate: float = Field(default=0.11, ge=0.0, le=1.0)
 
 
 class UIConfig(BaseModel):

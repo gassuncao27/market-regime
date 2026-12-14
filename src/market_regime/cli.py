@@ -297,7 +297,7 @@ def _print_backtest_summary(report: BacktestReport) -> None:
         f"|   Vol Anual : {s.annual_vol:7.2%}"
     )
     typer.echo(
-        f"  Sharpe (0% RF): {s.sharpe:8.2f}   |   Sortino      : {s.sortino:8.2f}   "
+        f"  Sharpe(ex.CDI): {s.sharpe:8.2f}   |   Sortino      : {s.sortino:8.2f}   "
         f"|   Calmar    : {s.calmar:7.2f}"
     )
     typer.echo(

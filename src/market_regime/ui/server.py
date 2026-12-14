@@ -399,6 +399,20 @@ def create_app(
             "end_date": parsed.index[-1].date().isoformat(),
         }
 
+    @api.get("/api/backtest")
+    def get_latest_backtest() -> dict[str, Any]:
+        settings, _ = load_config(cfg_dir)
+        outputs_dir = settings.resolve_path("outputs_dir", root)
+        if not outputs_dir.exists():
+            raise HTTPException(status_code=404, detail="Nenhum backtest executado ainda.")
+        files = sorted(outputs_dir.glob("backtest_*.json"))
+        if not files:
+            raise HTTPException(status_code=404, detail="Nenhum backtest executado ainda.")
+        try:
+            return json.loads(files[-1].read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=500, detail=f"Falha ao ler backtest: {exc}") from exc
+
     @api.get("/api/reports")
     def list_reports() -> dict[str, Any]:
         settings, _ = load_config(cfg_dir)

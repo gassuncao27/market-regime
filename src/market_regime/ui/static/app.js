@@ -12,6 +12,9 @@
   const csvInput = $("csv-input");
   const uploadFeedback = $("upload-feedback");
   const themeToggle = $("theme-toggle");
+  const backtestDialog = $("backtest-dialog");
+  const btnOpenBacktest = $("btn-open-backtest");
+  const btnCloseBacktest = $("btn-close-backtest");
 
   let pollTimer = null;
 
@@ -402,6 +405,278 @@
     document.documentElement.dataset.theme = next;
     localStorage.setItem("radar-theme", next);
   });
+
+  // Backtest Modal & Minimalist Inline SVG Equity Curve
+  function downsample(arr, maxPoints = 320) {
+    if (arr.length <= maxPoints) return arr;
+    const step = (arr.length - 1) / (maxPoints - 1);
+    const out = [];
+    for (let i = 0; i < maxPoints; i += 1) {
+      out.push(arr[Math.round(i * step)]);
+    }
+    return out;
+  }
+
+  function renderEquityChart(rawPoints) {
+    const wrap = $("bt-chart-wrap");
+    const readout = $("bt-hover-readout");
+    wrap.replaceChildren();
+
+    if (!rawPoints || rawPoints.length < 2) {
+      const p = document.createElement("p");
+      p.className = "muted";
+      p.textContent = "Curva de capital indisponível. Rode o backtest novamente.";
+      wrap.appendChild(p);
+      return;
+    }
+
+    const pts = downsample(rawPoints, 320);
+    const W = 820;
+    const H = 260;
+    const pad = { top: 14, right: 16, bottom: 28, left: 54 };
+    const plotW = W - pad.left - pad.right;
+    const plotH = H - pad.top - pad.bottom;
+
+    const allVals = [];
+    pts.forEach((p) => {
+      ["equity", "bova11", "ivvb11", "cdi"].forEach((k) => {
+        if (typeof p[k] === "number" && Number.isFinite(p[k])) allVals.push(p[k]);
+      });
+    });
+
+    const minV = Math.min(0.95, ...allVals);
+    const maxV = Math.max(1.05, ...allVals);
+    const spanV = Math.max(maxV - minV, 0.05);
+
+    const xOf = (i) => pad.left + (i / (pts.length - 1)) * plotW;
+    const yOf = (v) => pad.top + (1 - (v - minV) / spanV) * plotH;
+
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.setAttribute("class", "bt-svg");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Curva de capital comparada a BOVA11, IVVB11 e CDI");
+
+    // Horizontal gridlines (5 ticks)
+    for (let g = 0; g <= 4; g += 1) {
+      const val = minV + (spanV * g) / 4;
+      const y = yOf(val);
+      const line = document.createElementNS(ns, "line");
+      line.setAttribute("x1", String(pad.left));
+      line.setAttribute("x2", String(W - pad.right));
+      line.setAttribute("y1", y.toFixed(1));
+      line.setAttribute("y2", y.toFixed(1));
+      line.setAttribute("stroke", "currentColor");
+      line.setAttribute("stroke-opacity", "0.10");
+      line.setAttribute("stroke-width", "1");
+      svg.appendChild(line);
+
+      const label = document.createElementNS(ns, "text");
+      label.setAttribute("x", String(pad.left - 8));
+      label.setAttribute("y", (y + 3.5).toFixed(1));
+      label.setAttribute("text-anchor", "end");
+      label.setAttribute("fill", "currentColor");
+      label.setAttribute("fill-opacity", "0.55");
+      label.setAttribute("font-size", "10");
+      label.setAttribute("font-family", "ui-monospace, Menlo, monospace");
+      label.textContent = `${((val - 1) * 100 >= 0 ? "+" : "")}${((val - 1) * 100).toFixed(0)}%`;
+      svg.appendChild(label);
+    }
+
+    // X-axis year ticks
+    let lastYear = "";
+    pts.forEach((p, idx) => {
+      const yr = String(p.date).slice(0, 4);
+      if (yr !== lastYear && (idx === 0 || idx > 15)) {
+        lastYear = yr;
+        const x = xOf(idx);
+        const t = document.createElementNS(ns, "text");
+        t.setAttribute("x", x.toFixed(1));
+        t.setAttribute("y", String(H - 8));
+        t.setAttribute("text-anchor", "middle");
+        t.setAttribute("fill", "currentColor");
+        t.setAttribute("fill-opacity", "0.55");
+        t.setAttribute("font-size", "10");
+        t.setAttribute("font-family", "ui-monospace, Menlo, monospace");
+        t.textContent = yr;
+        svg.appendChild(t);
+      }
+    });
+
+    const seriesDefs = [
+      { key: "cdi", stroke: "#8e8a83", width: "1.4", dash: "4 3" },
+      { key: "ivvb11", stroke: "#059669", width: "1.6", dash: "" },
+      { key: "bova11", stroke: "#2563eb", width: "1.6", dash: "" },
+      { key: "equity", stroke: "currentColor", width: "2.3", dash: "" },
+    ];
+
+    seriesDefs.forEach((def) => {
+      const coords = [];
+      pts.forEach((p, idx) => {
+        if (typeof p[def.key] === "number" && Number.isFinite(p[def.key])) {
+          coords.push(`${xOf(idx).toFixed(1)},${yOf(p[def.key]).toFixed(1)}`);
+        }
+      });
+      if (coords.length < 2) return;
+      const poly = document.createElementNS(ns, "polyline");
+      poly.setAttribute("fill", "none");
+      poly.setAttribute("stroke", def.stroke);
+      poly.setAttribute("stroke-width", def.width);
+      if (def.dash) poly.setAttribute("stroke-dasharray", def.dash);
+      poly.setAttribute("stroke-linejoin", "round");
+      poly.setAttribute("points", coords.join(" "));
+      svg.appendChild(poly);
+    });
+
+    // Interactive crosshair
+    const guide = document.createElementNS(ns, "line");
+    guide.setAttribute("y1", String(pad.top));
+    guide.setAttribute("y2", String(H - pad.bottom));
+    guide.setAttribute("stroke", "currentColor");
+    guide.setAttribute("stroke-opacity", "0.28");
+    guide.setAttribute("stroke-dasharray", "2 2");
+    guide.setAttribute("visibility", "hidden");
+    svg.appendChild(guide);
+
+    const fmtRet = (v) =>
+      typeof v === "number" && Number.isFinite(v) ? fmtPct(v - 1, 1, true) : "—";
+
+    const overlay = document.createElementNS(ns, "rect");
+    overlay.setAttribute("x", String(pad.left));
+    overlay.setAttribute("y", String(pad.top));
+    overlay.setAttribute("width", String(plotW));
+    overlay.setAttribute("height", String(plotH));
+    overlay.setAttribute("fill", "transparent");
+
+    overlay.addEventListener("mousemove", (e) => {
+      const rect = svg.getBoundingClientRect();
+      const relX = ((e.clientX - rect.left) / rect.width) * W;
+      const frac = Math.min(1, Math.max(0, (relX - pad.left) / plotW));
+      const idx = Math.round(frac * (pts.length - 1));
+      const p = pts[idx];
+      const x = xOf(idx);
+      guide.setAttribute("x1", x.toFixed(1));
+      guide.setAttribute("x2", x.toFixed(1));
+      guide.setAttribute("visibility", "visible");
+      readout.textContent =
+        `${p.date} | Radar ${fmtRet(p.equity)} | BOVA11 ${fmtRet(p.bova11)} | ` +
+        `IVVB11 ${fmtRet(p.ivvb11)} | CDI ${fmtRet(p.cdi)} | Exp ${fmtPct(p.exposure, 0)}`;
+    });
+
+    overlay.addEventListener("mouseleave", () => {
+      guide.setAttribute("visibility", "hidden");
+      const last = pts[pts.length - 1];
+      readout.textContent =
+        `Final (${last.date}): Radar ${fmtRet(last.equity)} | BOVA11 ${fmtRet(last.bova11)} | ` +
+        `IVVB11 ${fmtRet(last.ivvb11)} | CDI ${fmtRet(last.cdi)}`;
+    });
+
+    svg.appendChild(overlay);
+    wrap.appendChild(svg);
+
+    const last = pts[pts.length - 1];
+    readout.textContent =
+      `Final (${last.date}): Radar ${fmtRet(last.equity)} | BOVA11 ${fmtRet(last.bova11)} | ` +
+      `IVVB11 ${fmtRet(last.ivvb11)} | CDI ${fmtRet(last.cdi)}`;
+  }
+
+  async function openBacktestModal() {
+    try {
+      const res = await fetch("/api/backtest");
+      if (!res.ok) {
+        setStatus("error", "Execute o Backtest primeiro para visualizar a curva.");
+        return;
+      }
+      const data = await res.json();
+      const s = data.strategy;
+
+      $("bt-dialog-sub").textContent =
+        `${s.start_date} a ${s.end_date} • Cadência ${data.rebalance_days}d • ` +
+        `Lag D+${data.execution_lag_days} • ${data.cash_assumption}`;
+
+      renderEquityChart(data.equity_curve || []);
+
+      const tbody = $("bt-compare-body");
+      tbody.replaceChildren();
+      const rows = [
+        {
+          name: "Radar Walk-Forward (com CDI)",
+          total_return: s.total_return,
+          cagr: s.cagr,
+          annual_vol: s.annual_vol,
+          sharpe: s.sharpe,
+          max_drawdown: s.max_drawdown,
+          highlight: true,
+        },
+        ...(data.benchmarks || []),
+      ];
+
+      rows.forEach((r) => {
+        const tr = document.createElement("tr");
+        const cells = [
+          { text: r.name, num: false, strong: Boolean(r.highlight) },
+          { text: fmtPct(r.total_return, 2, true), num: true, strong: Boolean(r.highlight) },
+          { text: fmtPct(r.cagr, 2, true), num: true, strong: Boolean(r.highlight) },
+          { text: fmtPct(r.annual_vol, 2), num: true, strong: false },
+          { text: Number(r.sharpe).toFixed(2), num: true, strong: Boolean(r.highlight) },
+          { text: fmtPct(r.max_drawdown, 2), num: true, strong: false },
+        ];
+        cells.forEach((c) => {
+          const td = document.createElement("td");
+          if (c.num) td.className = "num mono";
+          if (c.strong) {
+            const b = document.createElement("strong");
+            b.textContent = c.text;
+            td.appendChild(b);
+          } else {
+            td.textContent = c.text;
+          }
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+
+      const ops = $("bt-ops-grid");
+      ops.replaceChildren();
+      const opsItems = [
+        ["Operações", String(s.n_trades)],
+        ["Hit Rate / Payoff", `${fmtPct(s.hit_rate, 1)} / ${s.payoff_ratio ? s.payoff_ratio.toFixed(2) + "x" : "—"}`],
+        ["Exposição Média", `${fmtPct(s.avg_gross_exposure, 1)} (${fmtPct(s.pct_time_allocated, 0)} dias)`],
+        ["CDI no Caixa / Custo", `${fmtPct(s.cash_yield_return, 1, true)} / -${fmtPct(s.total_cost_drag, 2)}`],
+      ];
+      opsItems.forEach(([lbl, val]) => {
+        const cell = document.createElement("div");
+        cell.className = "bt-ops-cell";
+        const sp = document.createElement("span");
+        sp.textContent = lbl;
+        const st = document.createElement("strong");
+        st.textContent = val;
+        cell.append(sp, st);
+        ops.appendChild(cell);
+      });
+
+      if (typeof backtestDialog.showModal === "function") {
+        backtestDialog.showModal();
+      } else {
+        backtestDialog.setAttribute("open", "");
+      }
+    } catch (err) {
+      setStatus("error", `Erro ao carregar curva de backtest: ${err.message}`);
+    }
+  }
+
+  if (btnOpenBacktest) {
+    btnOpenBacktest.addEventListener("click", openBacktestModal);
+  }
+  if (btnCloseBacktest) {
+    btnCloseBacktest.addEventListener("click", () => backtestDialog.close());
+  }
+  if (backtestDialog) {
+    backtestDialog.addEventListener("click", (e) => {
+      if (e.target === backtestDialog) backtestDialog.close();
+    });
+  }
 
   refreshAll();
 })();

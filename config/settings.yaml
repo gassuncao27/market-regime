@@ -75,6 +75,8 @@ backtest:
   rebalance_days: 10
   burn_in_days: 504
   execution_lag_days: 1
+  remunerate_cash_cdi: true
+  fallback_cdi_annual_rate: 0.11
 
 ui:
   host: "127.0.0.1"

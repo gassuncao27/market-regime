@@ -212,3 +212,36 @@ def test_sensitivity_and_markdown_and_cli(tmp_path: Path) -> None:
     assert "Diagnóstico Walk-Forward" in format_backtest_markdown(
         simulate_walkforward([a1], {"BOVA11": feats}, settings)
     )
+
+
+def test_cdi_cash_remuneration_and_aligned_benchmark_curves() -> None:
+    """Remuneração em CDI eleva retorno do caixa ocioso e inclui curvas BOVA11, IVVB11 e CDI."""
+    a_bova = _make_asset("BOVA11", asset_class="br_etf")
+    a_ivvb = _make_asset("IVVB11", asset_class="br_etf")
+    f_bova = _make_positive_edge_features(n_days=620, drift=0.002, vol_20d=0.22, seed=31)
+    f_ivvb = _make_positive_edge_features(n_days=620, drift=0.0025, vol_20d=0.20, seed=32)
+
+    s_zero = Settings()
+    s_zero.backtest.remunerate_cash_cdi = False
+    rep_zero = simulate_walkforward(
+        [a_bova, a_ivvb], {"BOVA11": f_bova, "IVVB11": f_ivvb}, s_zero, burn_in_days=480
+    )
+
+    s_cdi = Settings()
+    s_cdi.backtest.remunerate_cash_cdi = True
+    rep_cdi = simulate_walkforward(
+        [a_bova, a_ivvb], {"BOVA11": f_bova, "IVVB11": f_ivvb}, s_cdi, burn_in_days=480
+    )
+
+    assert rep_cdi.strategy.cash_yield_return > 0.0
+    assert rep_cdi.strategy.total_return > rep_zero.strategy.total_return
+    assert any("CDI" in b.name for b in rep_cdi.benchmarks)
+
+    first_pt = rep_cdi.equity_curve[0]
+    last_pt = rep_cdi.equity_curve[-1]
+    assert 0.999 <= float(first_pt["equity"]) <= 1.0
+    assert first_pt["bova11"] == pytest.approx(1.0)
+    assert first_pt["ivvb11"] == pytest.approx(1.0)
+    assert first_pt["cdi"] == pytest.approx(1.0)
+    assert float(last_pt["cdi"]) > 1.0
+    assert last_pt["bova11"] is not None and last_pt["ivvb11"] is not None

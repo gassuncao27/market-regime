@@ -15,6 +15,7 @@ from market_regime.backtest.walkforward import (
     run_backtest,
 )
 from market_regime.config import Settings, UniverseConfig, config_hash, load_config
+from market_regime.data.cdi import fetch_and_cache_cdi
 from market_regime.data.fetcher import FetchResult, fetch_universe
 from market_regime.models.asymmetry import AnalysisSnapshot, analyze_universe
 from market_regime.reporting.generator import ReportPaths, generate_report
@@ -116,6 +117,12 @@ def execute_fetch(
     if results:
         status_path = settings.resolve_path("outputs_dir", base_dir) / "fetch_status.json"
         save_fetch_status(results, status_path, config_hash(settings, universe))
+    # Atualiza cache oficial do CDI BCB (degradação graciosa se indisponível)
+    fetch_and_cache_cdi(
+        raw_dir=settings.resolve_path("raw_dir", base_dir),
+        start_date=settings.data.start_date,
+        force=force,
+    )
     return results
 
 

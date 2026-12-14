@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from market_regime import __version__
 from market_regime.config import AssetConfig, Settings, UniverseConfig, config_hash
+from market_regime.data.cdi import build_cdi_daily_series
 from market_regime.models.asymmetry import apply_fdr_and_classify, evaluate_asset_asymmetry
 from market_regime.models.regime import compute_asset_features
 
@@ -46,6 +47,7 @@ class PerformanceMetrics(BaseModel):
     payoff_ratio: float | None
     annual_turnover: float
     total_cost_drag: float
+    cash_yield_return: float = 0.0
 
 
 class BenchmarkMetrics(BaseModel):
@@ -76,20 +78,25 @@ class BacktestReport(BaseModel):
     burn_in_days: int
     execution_lag_days: int
     cost_override_bps: float | None = None
-    cash_assumption: str = "Caixa não remunerado (0% a.a. — estimativa conservadora sem CDI)"
+    cash_assumption: str = "Caixa remunerado a 100% CDI"
     n_tradable_assets: int
     strategy: PerformanceMetrics
     benchmarks: list[BenchmarkMetrics] = Field(default_factory=list)
     sensitivity: list[SensitivityRow] = Field(default_factory=list)
-    equity_curve: list[dict[str, float | str]] = Field(default_factory=list)
+    equity_curve: list[dict[str, float | str | None]] = Field(default_factory=list)
     recent_trades: list[TradeRecord] = Field(default_factory=list)
 
 
 def _compute_return_metrics(
     daily_returns: pd.Series,
     annualization: int = 252,
+    rf_daily: pd.Series | None = None,
 ) -> tuple[float, float, float, float, float, float, float]:
-    """Calcula (total_return, cagr, ann_vol, sharpe, sortino, max_dd, calmar)."""
+    """Calcula (total_return, cagr, ann_vol, sharpe, sortino, max_dd, calmar).
+
+    Quando `rf_daily` é fornecido, Sharpe e Sortino são calculados sobre o retorno em excesso
+    (r - rf), evitando inflar artificialmente o Sharpe ao remunerar caixa parado.
+    """
     r = daily_returns.dropna().to_numpy(dtype="float64")
     n = len(r)
     if n == 0:
@@ -100,15 +107,23 @@ def _compute_return_metrics(
     years = n / float(annualization)
     cagr = float(equity[-1] ** (1.0 / years) - 1.0) if (years > 0 and equity[-1] > 0) else -1.0
 
-    mean_r = float(np.mean(r))
     std_r = float(np.std(r, ddof=1)) if n > 1 else 0.0
     ann_vol = float(std_r * np.sqrt(annualization))
-    sharpe = float((mean_r / std_r) * np.sqrt(annualization)) if std_r > 1e-12 else 0.0
 
-    downside = np.minimum(r, 0.0)
+    if rf_daily is not None:
+        rf = rf_daily.reindex(daily_returns.dropna().index).fillna(0.0).to_numpy(dtype="float64")
+        excess = r - rf
+    else:
+        excess = r
+
+    mean_ex = float(np.mean(excess))
+    std_ex = float(np.std(excess, ddof=1)) if n > 1 else 0.0
+    sharpe = float((mean_ex / std_ex) * np.sqrt(annualization)) if std_ex > 1e-12 else 0.0
+
+    downside = np.minimum(excess, 0.0)
     downside_rms = float(np.sqrt(np.mean(downside * downside)))
     sortino = (
-        float((mean_r / downside_rms) * np.sqrt(annualization)) if downside_rms > 1e-12 else 0.0
+        float((mean_ex / downside_rms) * np.sqrt(annualization)) if downside_rms > 1e-12 else 0.0
     )
 
     running_max = np.maximum.accumulate(np.concatenate([[1.0], equity]))[1:]
@@ -139,6 +154,7 @@ def _compute_benchmarks(
     close_df: pd.DataFrame,
     oos_dates: pd.DatetimeIndex,
     annualization: int = 252,
+    cdi_oos: pd.Series | None = None,
 ) -> list[BenchmarkMetrics]:
     """Calcula benchmarks passivos sobre a exata mesma janela fora da amostra."""
     if len(oos_dates) < 2:
@@ -146,7 +162,22 @@ def _compute_benchmarks(
 
     sub = close_df.reindex(oos_dates)
     daily_rets = sub.pct_change().iloc[1:]
+    rf_for_sharpe = cdi_oos.iloc[1:] if cdi_oos is not None else None
     benchmarks: list[BenchmarkMetrics] = []
+
+    if cdi_oos is not None and len(cdi_oos) >= 2:
+        cdi_r = cdi_oos.iloc[1:].fillna(0.0)
+        tot, cagr, vol, _, _, mdd, _ = _compute_return_metrics(cdi_r, annualization)
+        benchmarks.append(
+            BenchmarkMetrics(
+                name="CDI (100% Renda Fixa)",
+                total_return=tot,
+                cagr=cagr,
+                annual_vol=vol,
+                sharpe=0.0,
+                max_drawdown=mdd,
+            )
+        )
 
     for col, label in [
         ("BOVA11", "BOVA11 (Buy & Hold)"),
@@ -154,7 +185,9 @@ def _compute_benchmarks(
     ]:
         if col in daily_rets.columns and daily_rets[col].notna().sum() >= 20:
             s = daily_rets[col].fillna(0.0)
-            tot, cagr, vol, sharpe, _, mdd, _ = _compute_return_metrics(s, annualization)
+            tot, cagr, vol, sharpe, _, mdd, _ = _compute_return_metrics(
+                s, annualization, rf_daily=rf_for_sharpe
+            )
             benchmarks.append(
                 BenchmarkMetrics(
                     name=label,
@@ -169,7 +202,9 @@ def _compute_benchmarks(
     # Equal-weight diário de todos os ativos tradable disponíveis em cada data
     ew_ret = daily_rets.mean(axis=1, skipna=True).fillna(0.0)
     if len(ew_ret) >= 20:
-        tot, cagr, vol, sharpe, _, mdd, _ = _compute_return_metrics(ew_ret, annualization)
+        tot, cagr, vol, sharpe, _, mdd, _ = _compute_return_metrics(
+            ew_ret, annualization, rf_daily=rf_for_sharpe
+        )
         benchmarks.append(
             BenchmarkMetrics(
                 name="Equal-Weight Universo",
@@ -193,6 +228,8 @@ def simulate_walkforward(
     execution_lag_days: int | None = None,
     cost_override_bps: float | None = None,
     cfg_hash: str = "custom",
+    raw_dir: Path | None = None,
+    cdi_daily: pd.Series | None = None,
 ) -> BacktestReport:
     """Executa simulação walk-forward causal sobre features pré-computadas (100% causais).
 
@@ -281,30 +318,67 @@ def simulate_walkforward(
     oos_dates = calendar[oos_start_idx:]
     weights: dict[str, float] = {a.id: 0.0 for a in tradable_assets}
 
+    # Série diária de CDI para remuneração de caixa ocioso e comparação de benchmarks
+    use_cdi = bool(sim_settings.backtest.remunerate_cash_cdi)
+    if use_cdi:
+        if cdi_daily is not None:
+            cdi_aligned = cdi_daily.reindex(calendar).ffill().fillna(0.0).astype("float64")
+            cash_label = "Caixa remunerado a 100% CDI (série informada)"
+        else:
+            cdi_aligned, cash_label = build_cdi_daily_series(
+                calendar=calendar,
+                raw_dir=raw_dir,
+                fallback_annual_rate=sim_settings.backtest.fallback_cdi_annual_rate,
+                annualization=ann,
+            )
+    else:
+        cdi_aligned = pd.Series(0.0, index=calendar, dtype="float64")
+        cash_label = "Caixa não remunerado (0% a.a.)"
+
+    # Séries normalizadas (base 1.0 em oos_dates[0]) para BOVA11, IVVB11 e CDI no gráfico da UI
+    bova_base = (
+        float(close_df.loc[oos_dates[0], "BOVA11"])
+        if "BOVA11" in close_df.columns and pd.notna(close_df.loc[oos_dates[0], "BOVA11"])
+        else None
+    )
+    ivvb_base = (
+        float(close_df.loc[oos_dates[0], "IVVB11"])
+        if "IVVB11" in close_df.columns and pd.notna(close_df.loc[oos_dates[0], "IVVB11"])
+        else None
+    )
+    cdi_equity = 1.0
+
     # Controle de trades abertos para hit rate / payoff ratio
     open_trades: dict[str, dict[str, float | str]] = {}
     closed_trades: list[TradeRecord] = []
 
     daily_net_rets: list[float] = []
     daily_exposures: list[float] = []
-    equity_curve: list[dict[str, float | str]] = []
+    equity_curve: list[dict[str, float | str | None]] = []
     equity = 1.0
     total_turnover = 0.0
     total_cost_drag = 0.0
+    total_cash_yield = 0.0
 
     for t_idx in range(oos_start_idx, len(calendar)):
         dt = calendar[t_idx]
         dt_str = dt.date().isoformat()
+        cdi_today = float(cdi_aligned.iloc[t_idx]) if t_idx > oos_start_idx else 0.0
+        cdi_equity *= 1.0 + cdi_today
 
-        # 1. Retorno bruto do dia com os pesos carregados desde t - 1
+        # 1. Retorno bruto do dia com os pesos carregados desde t - 1 + CDI no caixa ocioso
         gross_ret = 0.0
+        gross_exp = sum(abs(w) for w in weights.values())
+        cash_ret = 0.0
         if t_idx > oos_start_idx:
             row_rets = daily_asset_rets.iloc[t_idx]
             for aid, w in weights.items():
                 if w != 0.0:
                     gross_ret += w * float(row_rets[aid])
+            idle_cash = max(0.0, 1.0 - gross_exp)
+            cash_ret = idle_cash * cdi_today
+            total_cash_yield += cash_ret
 
-        gross_exp = sum(abs(w) for w in weights.values())
         daily_exposures.append(gross_exp)
 
         # 2. Se hoje é dia de execução (D + lag), aplica novos pesos no fechamento e paga custo
@@ -365,13 +439,27 @@ def simulate_walkforward(
                 weights[aid] = new_w
 
         total_cost_drag += cost_today
-        net_ret = gross_ret - cost_today
+        net_ret = gross_ret + cash_ret - cost_today
         daily_net_rets.append(net_ret)
         equity *= 1.0 + net_ret
+
+        bova_eq = (
+            round(float(close_df.loc[dt, "BOVA11"]) / bova_base, 6)
+            if bova_base and pd.notna(close_df.loc[dt, "BOVA11"])
+            else None
+        )
+        ivvb_eq = (
+            round(float(close_df.loc[dt, "IVVB11"]) / ivvb_base, 6)
+            if ivvb_base and pd.notna(close_df.loc[dt, "IVVB11"])
+            else None
+        )
         equity_curve.append(
             {
                 "date": dt_str,
                 "equity": round(equity, 6),
+                "bova11": bova_eq,
+                "ivvb11": ivvb_eq,
+                "cdi": round(cdi_equity, 6),
                 "exposure": round(gross_exp, 4),
             }
         )
@@ -407,8 +495,11 @@ def simulate_walkforward(
         )
 
     ret_series = pd.Series(daily_net_rets, index=oos_dates, dtype="float64")
+    cdi_oos = cdi_aligned.reindex(oos_dates) if use_cdi else None
     tot_ret, cagr, ann_vol, sharpe, sortino, max_dd, calmar = _compute_return_metrics(
-        ret_series, annualization=ann
+        ret_series,
+        annualization=ann,
+        rf_daily=cdi_oos,
     )
 
     n_oos = len(oos_dates)
@@ -447,9 +538,10 @@ def simulate_walkforward(
         payoff_ratio=payoff_ratio,
         annual_turnover=annual_turnover,
         total_cost_drag=total_cost_drag,
+        cash_yield_return=total_cash_yield,
     )
 
-    benchmarks = _compute_benchmarks(close_df, oos_dates, annualization=ann)
+    benchmarks = _compute_benchmarks(close_df, oos_dates, annualization=ann, cdi_oos=cdi_oos)
 
     return BacktestReport(
         generated_at=datetime.now().isoformat(timespec="seconds"),
@@ -458,6 +550,7 @@ def simulate_walkforward(
         burn_in_days=burn_in,
         execution_lag_days=lag,
         cost_override_bps=cost_override_bps,
+        cash_assumption=cash_label,
         n_tradable_assets=len(tradable_assets),
         strategy=strat_metrics,
         benchmarks=benchmarks,
@@ -505,6 +598,7 @@ def run_sensitivity_analysis(
     features_by_id: dict[str, pd.DataFrame],
     settings: Settings,
     cfg_hash: str = "custom",
+    raw_dir: Path | None = None,
 ) -> list[SensitivityRow]:
     """Roda grade enxuta de sensibilidade (custos 10/20/30 bps e cadências 10/15/20d)."""
     scenarios: list[tuple[str, int, float | None]] = [
@@ -524,6 +618,7 @@ def run_sensitivity_analysis(
             rebalance_days=reb,
             cost_override_bps=cost_bps,
             cfg_hash=cfg_hash,
+            raw_dir=raw_dir,
         )
         s = rep.strategy
         rows.append(
@@ -554,6 +649,7 @@ def run_backtest(
     assets, features_by_id = _load_or_compute_features(
         settings=settings, universe=universe, base_dir=base_dir, tickers=tickers
     )
+    raw_dir = settings.resolve_path("raw_dir", base_dir)
     cfg_h = config_hash(settings, universe)
     report = simulate_walkforward(
         assets=assets,
@@ -562,6 +658,7 @@ def run_backtest(
         rebalance_days=rebalance_days,
         cost_override_bps=cost_override_bps,
         cfg_hash=cfg_h,
+        raw_dir=raw_dir,
     )
     if include_sensitivity:
         report.sensitivity = run_sensitivity_analysis(
@@ -569,6 +666,7 @@ def run_backtest(
             features_by_id=features_by_id,
             settings=settings,
             cfg_hash=cfg_h,
+            raw_dir=raw_dir,
         )
     return report
 
@@ -600,12 +698,13 @@ def format_backtest_markdown(report: BacktestReport) -> str:
         f"| Retorno Acumulado | {s.total_return:+.2%} |",
         f"| CAGR | {s.cagr:+.2%} |",
         f"| Volatilidade Anualizada | {s.annual_vol:.2%} |",
-        f"| Sharpe Ratio (caixa 0%) | {s.sharpe:.2f} |",
+        f"| Sharpe Ratio (excesso CDI) | {s.sharpe:.2f} |",
         f"| Sortino Ratio | {s.sortino:.2f} |",
         f"| Max Drawdown | {s.max_drawdown:.2%} |",
         f"| Calmar Ratio | {s.calmar:.2f} |",
         f"| Tempo Alocado (% pregões) | {s.pct_time_allocated:.1%} |",
         f"| Exposição Bruta Média | {s.avg_gross_exposure:.1%} |",
+        f"| Contribuição do Caixa (CDI) | {s.cash_yield_return:+.2%} |",
         f"| Número de Operações | {s.n_trades} |",
         f"| Hit Rate (líquido) | {hit_str} |",
         f"| Payoff Ratio (ganho/perda) | {payoff_str} |",

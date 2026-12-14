@@ -168,6 +168,33 @@
       <div id="bt-ops-grid" class="bt-ops-grid mono"></div>
     </dialog>
 
+    <dialog id="report-dialog" class="rep-dialog" aria-labelledby="rep-dialog-title">
+      <div class="bt-dialog-head">
+        <div>
+          <h2 id="rep-dialog-title" class="panel-title">Relatório Quinzenal</h2>
+          <p id="rep-dialog-sub" class="panel-subtitle mono">—</p>
+        </div>
+        <div class="rep-dialog-controls">
+          <div class="seg-group" role="tablist" aria-label="Formato do relatório">
+            <button id="tab-rep-pdf" type="button" class="seg-btn active" role="tab" aria-selected="true">
+              PDF
+            </button>
+            <button id="tab-rep-md" type="button" class="seg-btn" role="tab" aria-selected="false">
+              Markdown
+            </button>
+          </div>
+          <a id="rep-external-link" class="link-btn" href="#" target="_blank" rel="noopener">
+            Nova aba
+          </a>
+          <button id="btn-close-report" type="button" class="btn-ghost" aria-label="Fechar relatório">
+            Fechar
+          </button>
+        </div>
+      </div>
+
+      <div id="rep-viewer-body" class="rep-viewer-body"></div>
+    </dialog>
+
     <footer class="footer">
       <span>Execução estritamente local (<code class="mono">127.0.0.1</code>)</span>
       <span id="fetch-meta" class="mono">—</span>

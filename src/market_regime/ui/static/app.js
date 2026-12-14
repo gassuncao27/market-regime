@@ -15,6 +15,14 @@
   const backtestDialog = $("backtest-dialog");
   const btnOpenBacktest = $("btn-open-backtest");
   const btnCloseBacktest = $("btn-close-backtest");
+  const reportDialog = $("report-dialog");
+  const btnCloseReport = $("btn-close-report");
+  const tabRepPdf = $("tab-rep-pdf");
+  const tabRepMd = $("tab-rep-md");
+  const repExternalLink = $("rep-external-link");
+  const repViewerBody = $("rep-viewer-body");
+
+  let activeReport = null;
 
   let pollTimer = null;
 
@@ -196,6 +204,14 @@
 
       const links = document.createElement("div");
       links.className = "report-links";
+
+      const btnOpen = document.createElement("button");
+      btnOpen.type = "button";
+      btnOpen.className = "link-btn-open";
+      btnOpen.textContent = "Abrir";
+      btnOpen.addEventListener("click", () => openReportModal(rep));
+      links.appendChild(btnOpen);
+
       if (rep.pdf_url) {
         const aPdf = document.createElement("a");
         aPdf.className = "link-btn";
@@ -675,6 +691,220 @@
   if (backtestDialog) {
     backtestDialog.addEventListener("click", (e) => {
       if (e.target === backtestDialog) backtestDialog.close();
+    });
+  }
+
+  // Visualizador Interno de Relatórios (PDF inline + Markdown seguro em DOM)
+  function appendInlineMd(parent, text) {
+    const tokenRe = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
+    let last = 0;
+    let match;
+    while ((match = tokenRe.exec(text)) !== null) {
+      if (match.index > last) {
+        parent.appendChild(document.createTextNode(text.slice(last, match.index)));
+      }
+      const tok = match[0];
+      if (tok.startsWith("**") && tok.endsWith("**")) {
+        const strong = document.createElement("strong");
+        strong.textContent = tok.slice(2, -2);
+        parent.appendChild(strong);
+      } else if (tok.startsWith("`") && tok.endsWith("`")) {
+        const code = document.createElement("code");
+        code.textContent = tok.slice(1, -1);
+        parent.appendChild(code);
+      } else if (tok.startsWith("*") && tok.endsWith("*")) {
+        const em = document.createElement("em");
+        em.textContent = tok.slice(1, -1);
+        parent.appendChild(em);
+      }
+      last = tokenRe.lastIndex;
+    }
+    if (last < text.length) {
+      parent.appendChild(document.createTextNode(text.slice(last)));
+    }
+  }
+
+  function renderSafeMarkdownDom(mdText) {
+    const root = document.createElement("div");
+    root.className = "rep-md-scroll";
+    const lines = mdText.split(/\r?\n/);
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i].trim();
+      if (!line) {
+        i += 1;
+        continue;
+      }
+      if (line === "---") {
+        root.appendChild(document.createElement("hr"));
+        i += 1;
+        continue;
+      }
+      if (line.startsWith("### ")) {
+        const h = document.createElement("h3");
+        appendInlineMd(h, line.slice(4));
+        root.appendChild(h);
+        i += 1;
+        continue;
+      }
+      if (line.startsWith("## ")) {
+        const h = document.createElement("h2");
+        appendInlineMd(h, line.slice(3));
+        root.appendChild(h);
+        i += 1;
+        continue;
+      }
+      if (line.startsWith("# ")) {
+        const h = document.createElement("h1");
+        appendInlineMd(h, line.slice(2));
+        root.appendChild(h);
+        i += 1;
+        continue;
+      }
+      if (line.startsWith("> ")) {
+        const bq = document.createElement("blockquote");
+        while (i < lines.length && lines[i].trim().startsWith("> ")) {
+          const p = document.createElement("p");
+          appendInlineMd(p, lines[i].trim().slice(2));
+          bq.appendChild(p);
+          i += 1;
+        }
+        root.appendChild(bq);
+        continue;
+      }
+      if (line.startsWith("- ")) {
+        const ul = document.createElement("ul");
+        while (i < lines.length && lines[i].trim().startsWith("- ")) {
+          const li = document.createElement("li");
+          appendInlineMd(li, lines[i].trim().slice(2));
+          ul.appendChild(li);
+          i += 1;
+        }
+        root.appendChild(ul);
+        continue;
+      }
+      if (line.startsWith("|") && i + 1 < lines.length && lines[i + 1].trim().startsWith("|")) {
+        const wrap = document.createElement("div");
+        wrap.className = "rep-md-table-wrap";
+        const table = document.createElement("table");
+        table.className = "rep-md-table";
+        const splitRow = (r) =>
+          r
+            .trim()
+            .replace(/^\|/, "")
+            .replace(/\|$/, "")
+            .split("|")
+            .map((c) => c.trim());
+
+        const thead = document.createElement("thead");
+        const hr = document.createElement("tr");
+        splitRow(lines[i]).forEach((cell) => {
+          const th = document.createElement("th");
+          appendInlineMd(th, cell);
+          hr.appendChild(th);
+        });
+        thead.appendChild(hr);
+        table.appendChild(thead);
+        i += 2; // pula linha separadora | :--- |
+
+        const tbody = document.createElement("tbody");
+        while (i < lines.length && lines[i].trim().startsWith("|")) {
+          const tr = document.createElement("tr");
+          splitRow(lines[i]).forEach((cell) => {
+            const td = document.createElement("td");
+            appendInlineMd(td, cell);
+            tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+          i += 1;
+        }
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+        root.appendChild(wrap);
+        continue;
+      }
+
+      const p = document.createElement("p");
+      appendInlineMd(p, line);
+      root.appendChild(p);
+      i += 1;
+    }
+    return root;
+  }
+
+  async function showReportMode(mode) {
+    if (!activeReport) return;
+    const isPdf = mode === "pdf" && activeReport.pdf_url;
+    tabRepPdf.classList.toggle("active", Boolean(isPdf));
+    tabRepPdf.setAttribute("aria-selected", String(Boolean(isPdf)));
+    tabRepMd.classList.toggle("active", !isPdf);
+    tabRepMd.setAttribute("aria-selected", String(!isPdf));
+
+    repViewerBody.replaceChildren();
+
+    if (isPdf) {
+      repExternalLink.href = activeReport.pdf_url;
+      const iframe = document.createElement("iframe");
+      iframe.className = "rep-pdf-frame";
+      iframe.src = activeReport.pdf_url;
+      iframe.title = `Relatório PDF ${activeReport.date}`;
+      repViewerBody.appendChild(iframe);
+      return;
+    }
+
+    if (!activeReport.md_url) {
+      const p = document.createElement("p");
+      p.className = "muted";
+      p.style.padding = "18px";
+      p.textContent = "Arquivo Markdown não disponível para esta edição.";
+      repViewerBody.appendChild(p);
+      return;
+    }
+
+    repExternalLink.href = activeReport.md_url;
+    const loading = document.createElement("p");
+    loading.className = "muted";
+    loading.style.padding = "18px";
+    loading.textContent = "Carregando relatório Markdown...";
+    repViewerBody.appendChild(loading);
+
+    try {
+      const res = await fetch(activeReport.md_url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      repViewerBody.replaceChildren(renderSafeMarkdownDom(text));
+    } catch (err) {
+      loading.textContent = `Erro ao carregar Markdown: ${err.message}`;
+    }
+  }
+
+  function openReportModal(rep) {
+    activeReport = rep;
+    $("rep-dialog-title").textContent = `Relatório Quinzenal — ${rep.date}`;
+    $("rep-dialog-sub").textContent = rep.pdf_size_kb
+      ? `PDF (${rep.pdf_size_kb} KB) • Markdown • Atualizado em ${rep.updated_at}`
+      : `Markdown • Atualizado em ${rep.updated_at}`;
+
+    tabRepPdf.disabled = !rep.pdf_url;
+    tabRepMd.disabled = !rep.md_url;
+
+    const initialMode = rep.pdf_url ? "pdf" : "md";
+    showReportMode(initialMode);
+
+    if (typeof reportDialog.showModal === "function") {
+      reportDialog.showModal();
+    } else {
+      reportDialog.setAttribute("open", "");
+    }
+  }
+
+  if (tabRepPdf) tabRepPdf.addEventListener("click", () => showReportMode("pdf"));
+  if (tabRepMd) tabRepMd.addEventListener("click", () => showReportMode("md"));
+  if (btnCloseReport) btnCloseReport.addEventListener("click", () => reportDialog.close());
+  if (reportDialog) {
+    reportDialog.addEventListener("click", (e) => {
+      if (e.target === reportDialog) reportDialog.close();
     });
   }
 

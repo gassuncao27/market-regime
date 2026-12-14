@@ -434,6 +434,11 @@ def create_app(
         media_type = (
             "application/pdf" if target.suffix.lower() == ".pdf" else "text/markdown; charset=utf-8"
         )
-        return FileResponse(path=str(target), media_type=media_type, filename=target.name)
+        return FileResponse(
+            path=str(target),
+            media_type=media_type,
+            filename=target.name,
+            content_disposition_type="inline",
+        )
 
     return api

@@ -205,6 +205,7 @@ def test_ui_action_report_and_path_traversal_protection(tmp_path: Path) -> None:
     r_pdf = client.get(reports[0]["pdf_url"])
     assert r_pdf.status_code == 200
     assert r_pdf.headers["content-type"].startswith("application/pdf")
+    assert "inline" in r_pdf.headers.get("content-disposition", "").lower()
     assert r_pdf.content.startswith(b"%PDF-")
 
     r_md = client.get(reports[0]["md_url"])

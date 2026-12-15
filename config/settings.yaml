@@ -55,7 +55,7 @@ asymmetry:
   min_net_median: 0.005
   bootstrap_resamples: 1000
   random_seed: 42
-  allow_short: true
+  allow_short: false
   short_min_samples: 15
   short_max_raw_p: 0.25
   short_min_asymmetry_ratio: 1.15

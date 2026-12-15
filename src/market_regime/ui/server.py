@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from market_regime import __version__
-from market_regime.config import config_hash, load_config
+from market_regime.config import BacktestMode, config_hash, load_config
 from market_regime.data.fetcher import parse_profitchart_csv
 from market_regime.pipeline import (
     execute_analyze,
@@ -168,6 +168,8 @@ def _load_latest_backtest_summary(outputs_dir: Path) -> dict[str, Any] | None:
         payload = json.loads(files[-1].read_text(encoding="utf-8"))
         strat = payload.get("strategy", {})
         return {
+            "mode": payload.get("mode", "long_only"),
+            "mode_label": payload.get("mode_label", "Long-Only"),
             "start_date": strat.get("start_date"),
             "end_date": strat.get("end_date"),
             "cagr": strat.get("cagr"),
@@ -276,7 +278,7 @@ def create_app(
         }
 
     @api.post("/api/actions/{action}", status_code=202)
-    def trigger_action(action: ActionName) -> dict[str, Any]:
+    def trigger_action(action: ActionName, mode: BacktestMode | None = None) -> dict[str, Any]:
         settings, universe = load_config(cfg_dir)
 
         def _worker(progress: Any) -> dict[str, Any]:
@@ -311,16 +313,26 @@ def create_app(
                 }
 
             if action == "backtest":
-                progress("Simulando walk-forward quinzenal com lag D+1 e custos...", 35)
+                chosen = mode if mode is not None else settings.backtest.mode
+                progress(
+                    f"Simulando walk-forward ({chosen}) com lag D+1, custos e CDI...",
+                    35,
+                )
                 rep, json_p, md_p = execute_backtest(
-                    settings, universe, base_dir=root, include_sensitivity=False
+                    settings,
+                    universe,
+                    base_dir=root,
+                    include_sensitivity=False,
+                    mode=chosen,
                 )
                 progress(
-                    f"Backtest concluído: CAGR {rep.strategy.cagr:+.2%}, "
+                    f"Backtest ({rep.mode_label}) concluído: CAGR {rep.strategy.cagr:+.2%}, "
                     f"Sharpe {rep.strategy.sharpe:.2f}, Max DD {rep.strategy.max_drawdown:.2%}.",
                     95,
                 )
                 return {
+                    "mode": rep.mode,
+                    "mode_label": rep.mode_label,
                     "cagr": rep.strategy.cagr,
                     "sharpe": rep.strategy.sharpe,
                     "max_drawdown": rep.strategy.max_drawdown,

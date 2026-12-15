@@ -19,6 +19,7 @@ AssetClass = Literal[
     "macro_context",
 ]
 AssetRole = Literal["tradable", "macro_context"]
+BacktestMode = Literal["long_only", "hedge_bova11", "long_short"]
 
 
 class PathsConfig(BaseModel):
@@ -81,6 +82,11 @@ class AsymmetryConfig(BaseModel):
     bootstrap_resamples: int = Field(default=1000, ge=100)
     random_seed: int = 42
     allow_short: bool = True
+    short_min_samples: int = Field(default=15, ge=5)
+    short_max_raw_p: float = Field(default=0.25, gt=0.0, lt=1.0)
+    short_min_asymmetry_ratio: float = Field(default=1.15, gt=1.0)
+    short_min_net_median: float = Field(default=0.002, ge=0.0)
+    short_require_20d_confirm: bool = True
 
     @model_validator(mode="after")
     def _validate_primary_horizon(self) -> AsymmetryConfig:
@@ -93,6 +99,7 @@ class RiskConfig(BaseModel):
     target_annual_vol: float = Field(default=0.10, gt=0.0, le=1.0)
     max_position_weight: float = Field(default=0.25, gt=0.0, le=1.0)
     max_portfolio_exposure: float = Field(default=1.00, gt=0.0, le=3.0)
+    cap_short_by_long_equities: bool = True
     invalidation_vol_multiple: float = Field(default=1.5, gt=0.0)
 
 
@@ -109,11 +116,13 @@ class CostsBpsConfig(BaseModel):
 
 
 class BacktestConfig(BaseModel):
+    mode: BacktestMode = "long_only"
     rebalance_days: int = Field(default=10, ge=1)
     burn_in_days: int = Field(default=504, ge=60)
     execution_lag_days: int = Field(default=1, ge=1)
     remunerate_cash_cdi: bool = True
     fallback_cdi_annual_rate: float = Field(default=0.11, ge=0.0, le=1.0)
+    hedge_btc_annual_rate: float = Field(default=0.015, ge=0.0, le=0.20)
 
 
 class UIConfig(BaseModel):

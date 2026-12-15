@@ -367,9 +367,12 @@ def evaluate_asset_asymmetry(
     signal.horizon_20d = stats_20
 
     # P-valor bruto conservador: se não atingiu amostra mínima ou mediana líquida <= 0 -> 1.0
+    min_req_samples = (
+        acfg.short_min_samples if direction == "SHORT" else acfg.min_samples
+    )
     if (
         direction == "NONE"
-        or stats_10.n_samples < acfg.min_samples
+        or stats_10.n_samples < min_req_samples
         or stats_10.net_median is None
         or stats_10.net_median <= 0.0
         or stats_10.p_value is None
@@ -406,10 +409,11 @@ def apply_fdr_and_classify(
     # Classifica cada ativo tradable e calcula nível de invalidação estatística
     for sig in tradable:
         h10 = sig.horizon_10d
+        h20 = sig.horizon_20d
         vol20 = sig.vol_20d
         vol10 = sig.vol_10d
 
-        is_operavel = (
+        passes_strict_fdr = (
             sig.direction in ("LONG", "SHORT")
             and h10 is not None
             and h10.n_samples >= acfg.min_samples
@@ -423,14 +427,42 @@ def apply_fdr_and_classify(
             and h10.asymmetry_ratio >= acfg.min_asymmetry_ratio
         )
 
+        # Regra dedicada e parcimoniosa para ponta SHORT (compensa drift nominal em BRL
+        # exigindo confirmação em 10d + 20d, assimetria favorável e evidência estatística).
+        confirm_20d_ok = (
+            not acfg.short_require_20d_confirm
+            or (h20 is not None and h20.net_median is not None and h20.net_median > 0.0)
+        )
+        passes_short_rule = (
+            acfg.allow_short
+            and sig.direction == "SHORT"
+            and h10 is not None
+            and h10.n_samples >= acfg.short_min_samples
+            and sig.raw_p_value is not None
+            and sig.raw_p_value <= acfg.short_max_raw_p
+            and h10.net_median is not None
+            and h10.net_median >= acfg.short_min_net_median
+            and h10.net_expectancy is not None
+            and h10.net_expectancy > 0.0
+            and h10.asymmetry_ratio is not None
+            and h10.asymmetry_ratio >= acfg.short_min_asymmetry_ratio
+            and confirm_20d_ok
+        )
+
+        is_operavel = passes_strict_fdr or passes_short_rule
+
         if is_operavel:
             sig.status = "OPERAVEL"
             assert h10 is not None
             assert h10.net_median is not None and h10.asymmetry_ratio is not None
+            stat_tag = (
+                f"q={sig.q_value:.3f}"
+                if passes_strict_fdr and sig.q_value is not None
+                else f"p={sig.raw_p_value:.3f}, conf. 20d"
+            )
             sig.rationale = (
                 f"Assimetria {sig.direction} validada (N={h10.n_samples}, "
-                f"med líq {h10.net_median:+.2%}, razão {h10.asymmetry_ratio:.2f}x, "
-                f"q={sig.q_value:.3f})."
+                f"med líq {h10.net_median:+.2%}, razão {h10.asymmetry_ratio:.2f}x, {stat_tag})."
             )
             if vol20 is not None and vol20 > 1e-6:
                 sig.suggested_weight = float(
@@ -496,7 +528,38 @@ def apply_fdr_and_classify(
             else:
                 sig.invalidation_price = float(sig.last_close * (1.0 + inv_pct))
 
-    # Garante teto de exposição nocional total do portfólio
+    # Trava de venda coberta: financeiro vendido <= financeiro comprado em ações (br_equity)
+    if rcfg.cap_short_by_long_equities:
+        long_equity_weight = sum(
+            s.suggested_weight
+            for s in tradable
+            if s.status == "OPERAVEL"
+            and s.direction == "LONG"
+            and s.asset_class == "br_equity"
+            and s.suggested_weight > 0.0
+        )
+        short_ops = [
+            s
+            for s in tradable
+            if s.status == "OPERAVEL" and s.direction == "SHORT" and s.suggested_weight > 0.0
+        ]
+        short_total = sum(s.suggested_weight for s in short_ops)
+        if short_ops:
+            if long_equity_weight <= 1e-12:
+                for s in short_ops:
+                    s.status = "MONITORAR"
+                    s.suggested_weight = 0.0
+                    s.rationale = (
+                        f"{s.rationale} Bloqueado pela trava: sem posição comprada "
+                        "em ações para cobrir venda."
+                    )
+            elif short_total > long_equity_weight:
+                scale_short = long_equity_weight / short_total
+                for s in short_ops:
+                    s.suggested_weight = float(s.suggested_weight * scale_short)
+
+    # Garante teto de exposição nocional total do portfólio (sem alavancagem: W_long + W_short <= 1)
+    # Escalar ambos proporcionalmente preserva W_short <= W_long_equity.
     operaveis = [s for s in tradable if s.status == "OPERAVEL" and s.suggested_weight > 0.0]
     total_weight = sum(s.suggested_weight for s in operaveis)
     if total_weight > rcfg.max_portfolio_exposure and total_weight > 0.0:

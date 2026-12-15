@@ -13,7 +13,7 @@ import uvicorn
 
 from market_regime import __version__
 from market_regime.backtest.walkforward import BacktestReport
-from market_regime.config import config_hash, load_config
+from market_regime.config import BacktestMode, config_hash, load_config
 from market_regime.data.fetcher import FetchResult
 from market_regime.models.asymmetry import AnalysisSnapshot, AssetSignal
 from market_regime.pipeline import (
@@ -282,7 +282,7 @@ def _print_backtest_summary(report: BacktestReport) -> None:
     )
     typer.echo("=" * 98)
     typer.echo(
-        f"Cadência: {report.rebalance_days}d | Burn-in: {report.burn_in_days}d | "
+        f"Modo: {report.mode_label} | Cadência: {report.rebalance_days}d | "
         f"Lag: D+{report.execution_lag_days} | Ativos ProfitChart: {report.n_tradable_assets}"
     )
     typer.echo(f"Premissa: {report.cash_assumption}")
@@ -305,8 +305,13 @@ def _print_backtest_summary(report: BacktestReport) -> None:
         f"   |   Exp Média : {s.avg_gross_exposure:7.1%}"
     )
     typer.echo(
-        f"  Operações     : {s.n_trades:8d}   |   Hit Rate     : {hit_str:>8}   "
-        f"|   Payoff    : {payoff_str:>7}"
+        f"  Operações     : {s.n_trades:8d} ({s.n_long_trades}L/{s.n_short_trades}S) "
+        f"| Hit Rate: {hit_str:>7} | Payoff: {payoff_str:>6}"
+    )
+    typer.echo(
+        f"  Exp Long/Short: {s.avg_long_exposure:6.1%} / {s.avg_short_exposure:5.1%} "
+        f"| PnL L/S : {s.long_pnl_contrib:+7.1%} / {s.short_pnl_contrib:+6.1%} "
+        f"| CDI: {s.cash_yield_return:+6.1%}"
     )
     typer.echo(
         f"  Turnover/Ano  : {s.annual_turnover:7.2f}x   |   Custo Acum.  : {s.total_cost_drag:8.2%}"
@@ -348,6 +353,14 @@ def _print_backtest_summary(report: BacktestReport) -> None:
 
 @app.command()
 def backtest(
+    mode: Annotated[
+        BacktestMode | None,
+        typer.Option(
+            "--mode",
+            "-m",
+            help="Modo do backtest: long_only | hedge_bova11 (Portable Alpha) | long_short.",
+        ),
+    ] = None,
     rebalance_days: Annotated[
         int | None,
         typer.Option("--rebalance-days", "-r", help="Cadência em pregões (padrão: settings.yaml)."),
@@ -387,6 +400,7 @@ def backtest(
         cost_override_bps=cost_bps,
         tickers=ticker,
         include_sensitivity=sensitivity,
+        mode=mode,
     )
 
     _print_backtest_summary(report)

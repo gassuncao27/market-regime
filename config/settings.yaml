@@ -56,11 +56,17 @@ asymmetry:
   bootstrap_resamples: 1000
   random_seed: 42
   allow_short: true
+  short_min_samples: 15
+  short_max_raw_p: 0.25
+  short_min_asymmetry_ratio: 1.15
+  short_min_net_median: 0.002
+  short_require_20d_confirm: true
 
 risk:
   target_annual_vol: 0.10
   max_position_weight: 0.25
   max_portfolio_exposure: 1.00
+  cap_short_by_long_equities: true
   invalidation_vol_multiple: 1.5
 
 costs_bps:
@@ -72,11 +78,13 @@ costs_bps:
   default: 15.0
 
 backtest:
+  mode: long_only
   rebalance_days: 10
   burn_in_days: 504
   execution_lag_days: 1
   remunerate_cash_cdi: true
   fallback_cdi_annual_rate: 0.11
+  hedge_btc_annual_rate: 0.015
 
 ui:
   host: "127.0.0.1"

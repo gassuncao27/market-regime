@@ -865,6 +865,91 @@ dialog.rep-dialog::backdrop {
   opacity: 0.86;
 }
 
+/* Modal Seletor Compacto de Modo do Backtest */
+dialog.bt-mode-dialog {
+  width: min(320px, calc(100vw - 28px));
+  padding: 18px 18px 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.22);
+}
+
+dialog.bt-mode-dialog::backdrop {
+  background: rgba(15, 15, 14, 0.4);
+  backdrop-filter: blur(2px);
+}
+
+.bt-mode-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.bt-mode-heading {
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+.btn-icon {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--ink-muted);
+  font-size: 16px;
+  line-height: 1;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.btn-icon:hover {
+  color: var(--ink);
+  border-color: var(--border-strong);
+}
+
+.bt-mode-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mode-card {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
+
+.mode-card:hover {
+  border-color: var(--ink);
+  background: var(--surface);
+}
+
+.mode-card-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mode-card-tag {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
 .muted {
   color: var(--ink-muted);
   margin: 0;

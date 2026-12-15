@@ -139,6 +139,33 @@ def test_real_long_and_short_asymmetry_detected_as_operavel() -> None:
     assert by_id["SHORT1"].invalidation_price is not None
     assert by_id["SHORT1"].invalidation_price > by_id["SHORT1"].last_close
 
+    # Trava de venda coberta: SHORT sem LONG em ações (br_equity) é bloqueado
+    s_short_only = evaluate_asset_asymmetry(a_short, f_short, settings=settings)
+    res_uncovered = apply_fdr_and_classify([s_short_only], settings=settings)
+    assert res_uncovered[0].status == "MONITORAR"
+    assert res_uncovered[0].suggested_weight == 0.0
+    assert "trava" in res_uncovered[0].rationale.lower()
+
+    # Trava de venda coberta: 2 SHORTs (0.50) com 1 LONG em ações (0.25) -> soma SHORT == 0.25
+    a_short2 = _make_asset("SHORT2")
+    f_short2 = _make_engineered_features(
+        regime="TREND_DOWN__NORMAL", fwd_drift=-0.0035, vol_20d=0.20, seed=12
+    )
+    capped = apply_fdr_and_classify(
+        [
+            evaluate_asset_asymmetry(a_long, f_long, settings=settings),
+            evaluate_asset_asymmetry(a_short, f_short, settings=settings),
+            evaluate_asset_asymmetry(a_short2, f_short2, settings=settings),
+        ],
+        settings=settings,
+    )
+    cap_long_eq = sum(
+        s.suggested_weight for s in capped if s.direction == "LONG" and s.asset_class == "br_equity"
+    )
+    cap_short = sum(s.suggested_weight for s in capped if s.direction == "SHORT")
+    assert cap_short == pytest.approx(cap_long_eq, abs=1e-9)
+    assert cap_long_eq + cap_short <= settings.risk.max_portfolio_exposure + 1e-9
+
     # Com allow_short=False, SHORT1 não pode ser OPERAVEL
     settings_long_only = Settings()
     settings_long_only.asymmetry.allow_short = False

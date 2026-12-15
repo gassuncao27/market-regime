@@ -245,3 +245,65 @@ def test_cdi_cash_remuneration_and_aligned_benchmark_curves() -> None:
     assert first_pt["cdi"] == pytest.approx(1.0)
     assert float(last_pt["cdi"]) > 1.0
     assert last_pt["bova11"] is not None and last_pt["ivvb11"] is not None
+
+
+def test_long_short_walkforward_enforces_no_leverage_and_equity_short_cap() -> None:
+    """Garante execução L+S com W_short <= W_long_equity e exposição bruta <= 1.00."""
+    settings = Settings()
+    a_long = _make_asset("LONG_EQ", asset_class="br_equity")
+    a_short1 = _make_asset("SHORT_1", asset_class="br_equity")
+    a_short2 = _make_asset("SHORT_2", asset_class="br_future")
+
+    f_long = _make_positive_edge_features(n_days=620, drift=0.003, vol_20d=0.20, seed=41)
+    f_short1 = _make_positive_edge_features(n_days=620, drift=-0.003, vol_20d=0.20, seed=42)
+    f_short2 = _make_positive_edge_features(n_days=620, drift=-0.003, vol_20d=0.20, seed=43)
+
+    rep = simulate_walkforward(
+        assets=[a_long, a_short1, a_short2],
+        features_by_id={"LONG_EQ": f_long, "SHORT_1": f_short1, "SHORT_2": f_short2},
+        settings=settings,
+        burn_in_days=480,
+        mode="long_short",
+    )
+
+    assert rep.mode == "long_short"
+    assert rep.strategy.n_long_trades > 0
+    assert rep.strategy.n_short_trades > 0
+    assert rep.strategy.avg_short_exposure <= rep.strategy.avg_long_exposure + 1e-9
+    assert max(float(pt["exposure"]) for pt in rep.equity_curve) <= 1.0 + 1e-9
+
+
+def test_hedge_bova11_portable_alpha_and_long_only_modes() -> None:
+    """Valida modo `long_only` (zero shorts) e `hedge_bova11` (Portable Alpha 100% hedgeado)."""
+    settings = Settings()
+    a_eq = _make_asset("EQTL3", asset_class="br_equity")
+    a_bova = _make_asset("BOVA11", asset_class="br_etf")
+    f_eq = _make_positive_edge_features(n_days=620, drift=0.003, vol_20d=0.20, seed=61)
+    f_bova = _make_positive_edge_features(n_days=620, drift=0.001, vol_20d=0.20, seed=62)
+
+    rep_lo = simulate_walkforward(
+        assets=[a_eq, a_bova],
+        features_by_id={"EQTL3": f_eq, "BOVA11": f_bova},
+        settings=settings,
+        burn_in_days=480,
+        mode="long_only",
+    )
+    assert rep_lo.mode == "long_only"
+    assert rep_lo.strategy.n_short_trades == 0
+    assert rep_lo.strategy.avg_short_exposure == pytest.approx(0.0)
+
+    rep_hedge = simulate_walkforward(
+        assets=[a_eq, a_bova],
+        features_by_id={"EQTL3": f_eq, "BOVA11": f_bova},
+        settings=settings,
+        burn_in_days=480,
+        mode="hedge_bova11",
+    )
+    assert rep_hedge.mode == "hedge_bova11"
+    assert rep_hedge.strategy.n_long_trades > 0
+    assert rep_hedge.strategy.n_short_trades > 0
+    # Hedge de 100%: exposição média vendida (BOVA11) iguala exposição média comprada
+    assert rep_hedge.strategy.avg_short_exposure == pytest.approx(
+        rep_hedge.strategy.avg_long_exposure, rel=1e-4
+    )
+    assert rep_hedge.strategy.cash_yield_return > rep_lo.strategy.cash_yield_return

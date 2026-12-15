@@ -14,7 +14,7 @@ from market_regime.backtest.walkforward import (
     format_backtest_markdown,
     run_backtest,
 )
-from market_regime.config import Settings, UniverseConfig, config_hash, load_config
+from market_regime.config import BacktestMode, Settings, UniverseConfig, config_hash, load_config
 from market_regime.data.cdi import fetch_and_cache_cdi
 from market_regime.data.fetcher import FetchResult, fetch_universe
 from market_regime.models.asymmetry import AnalysisSnapshot, analyze_universe
@@ -184,6 +184,7 @@ def execute_backtest(
     cost_override_bps: float | None = None,
     tickers: list[str] | None = None,
     include_sensitivity: bool = False,
+    mode: BacktestMode | None = None,
 ) -> tuple[BacktestReport, Path, Path]:
     report = run_backtest(
         settings=settings,
@@ -193,6 +194,7 @@ def execute_backtest(
         cost_override_bps=cost_override_bps,
         tickers=tickers,
         include_sensitivity=include_sensitivity,
+        mode=mode,
     )
     outputs_dir = settings.resolve_path("outputs_dir", base_dir)
     json_path, md_path = save_backtest_artifacts(report, outputs_dir)

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Radar de Regimes de Mercado</title>
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=3">
 </head>
 <body>
   <div class="shell">
@@ -28,7 +28,7 @@
       <div class="action-buttons">
         <button type="button" class="btn-secondary" data-action="fetch">Atualizar Dados</button>
         <button type="button" class="btn-secondary" data-action="analyze">Analisar Regimes</button>
-        <button type="button" class="btn-secondary" data-action="backtest">Rodar Backtest</button>
+        <button id="btn-run-backtest" type="button" class="btn-secondary">Rodar Backtest</button>
         <button type="button" class="btn-secondary" data-action="report">Gerar Relatório</button>
       </div>
       <div id="status-line" class="status-line" role="status" aria-live="polite">
@@ -195,12 +195,27 @@
       <div id="rep-viewer-body" class="rep-viewer-body"></div>
     </dialog>
 
+    <dialog id="bt-mode-dialog" class="bt-mode-dialog" aria-labelledby="bt-mode-title">
+      <div class="bt-mode-head">
+        <span id="bt-mode-title" class="bt-mode-heading">Modo do Backtest</span>
+        <button id="btn-close-bt-mode" type="button" class="btn-icon" aria-label="Fechar">×</button>
+      </div>
+      <div class="bt-mode-options">
+        <button type="button" class="mode-card" data-bt-mode="long_only">
+          <span class="mode-card-title">Long-Only</span>
+        </button>
+        <button type="button" class="mode-card" data-bt-mode="hedge_bova11">
+          <span class="mode-card-title">Hedge 100% BOVA11</span>
+        </button>
+      </div>
+    </dialog>
+
     <footer class="footer">
       <span>Execução estritamente local (<code class="mono">127.0.0.1</code>)</span>
       <span id="fetch-meta" class="mono">—</span>
     </footer>
   </div>
 
-  <script src="/static/app.js" defer></script>
+  <script src="/static/app.js?v=3" defer></script>
 </body>
 </html>

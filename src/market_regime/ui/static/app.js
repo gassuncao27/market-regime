@@ -4,6 +4,10 @@
   const $ = (id) => document.getElementById(id);
 
   const actionButtons = Array.from(document.querySelectorAll("[data-action]"));
+  const btnRunBacktest = $("btn-run-backtest");
+  const btModeDialog = $("bt-mode-dialog");
+  const btnCloseBtMode = $("btn-close-bt-mode");
+  const btModeButtons = Array.from(document.querySelectorAll("[data-bt-mode]"));
   const statusDot = $("status-dot");
   const statusText = $("status-text");
   const logDrawer = $("log-drawer");
@@ -47,6 +51,7 @@
     actionButtons.forEach((btn) => {
       btn.disabled = isBusy;
     });
+    if (btnRunBacktest) btnRunBacktest.disabled = isBusy;
   }
 
   function setStatus(state, text) {
@@ -282,8 +287,14 @@
       if (data.backtest && data.backtest.cagr !== null && data.backtest.cagr !== undefined) {
         btBar.hidden = false;
         const bt = data.backtest;
+        const modeTag =
+          bt.mode === "hedge_bova11"
+            ? "Hedge 100% BOVA11"
+            : bt.mode === "long_short"
+              ? "Long & Short"
+              : "Long-Only";
         $("backtest-summary").textContent =
-          `${bt.start_date} → ${bt.end_date} | CAGR ${fmtPct(bt.cagr, 2, true)} | ` +
+          `[${modeTag}] ${bt.start_date} → ${bt.end_date} | CAGR ${fmtPct(bt.cagr, 2, true)} | ` +
           `Sharpe ${Number(bt.sharpe).toFixed(2)} | Max DD ${fmtPct(bt.max_drawdown, 2)} | ` +
           `${bt.n_trades} trades`;
       } else {
@@ -332,12 +343,13 @@
     }, 800);
   }
 
-  async function triggerAction(action) {
+  async function triggerAction(action, queryParams = "") {
     setBusy(true);
     setStatus("running", `Disparando ${action}...`);
     logDrawer.open = true;
     try {
-      const res = await fetch(`/api/actions/${encodeURIComponent(action)}`, { method: "POST" });
+      const url = `/api/actions/${encodeURIComponent(action)}${queryParams}`;
+      const res = await fetch(url, { method: "POST" });
       const payload = await res.json();
       if (!res.ok) {
         setBusy(false);
@@ -382,6 +394,31 @@
   // Event bindings
   actionButtons.forEach((btn) => {
     btn.addEventListener("click", () => triggerAction(btn.dataset.action));
+  });
+
+  if (btnRunBacktest && btModeDialog) {
+    btnRunBacktest.addEventListener("click", () => {
+      if (typeof btModeDialog.showModal === "function") {
+        btModeDialog.showModal();
+      } else {
+        btModeDialog.setAttribute("open", "");
+      }
+    });
+  }
+  if (btnCloseBtMode && btModeDialog) {
+    btnCloseBtMode.addEventListener("click", () => btModeDialog.close());
+  }
+  if (btModeDialog) {
+    btModeDialog.addEventListener("click", (e) => {
+      if (e.target === btModeDialog) btModeDialog.close();
+    });
+  }
+  btModeButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mode = btn.dataset.btMode;
+      if (btModeDialog) btModeDialog.close();
+      triggerAction("backtest", `?mode=${encodeURIComponent(mode)}`);
+    });
   });
 
   csvInput.addEventListener("change", (e) => {
@@ -607,6 +644,14 @@
       const data = await res.json();
       const s = data.strategy;
 
+      const modeTitle =
+        data.mode === "hedge_bova11"
+          ? "Radar Hedge 100% BOVA11 (Portable Alpha)"
+          : data.mode === "long_short"
+            ? "Radar Long & Short (CDI)"
+            : "Radar Long-Only (CDI)";
+
+      $("bt-dialog-title").textContent = `Curva de Capital — ${modeTitle}`;
       $("bt-dialog-sub").textContent =
         `${s.start_date} a ${s.end_date} • Cadência ${data.rebalance_days}d • ` +
         `Lag D+${data.execution_lag_days} • ${data.cash_assumption}`;
@@ -617,7 +662,7 @@
       tbody.replaceChildren();
       const rows = [
         {
-          name: "Radar Walk-Forward (com CDI)",
+          name: modeTitle,
           total_return: s.total_return,
           cagr: s.cagr,
           annual_vol: s.annual_vol,
@@ -655,11 +700,23 @@
 
       const ops = $("bt-ops-grid");
       ops.replaceChildren();
+      const lTr = s.n_long_trades ?? s.n_trades;
+      const sTr = s.n_short_trades ?? 0;
+      const corrStr =
+        s.corr_bova11 !== null && s.corr_bova11 !== undefined
+          ? `${s.corr_bova11 >= 0 ? "+" : ""}${Number(s.corr_bova11).toFixed(2)}`
+          : "—";
       const opsItems = [
-        ["Operações", String(s.n_trades)],
-        ["Hit Rate / Payoff", `${fmtPct(s.hit_rate, 1)} / ${s.payoff_ratio ? s.payoff_ratio.toFixed(2) + "x" : "—"}`],
-        ["Exposição Média", `${fmtPct(s.avg_gross_exposure, 1)} (${fmtPct(s.pct_time_allocated, 0)} dias)`],
-        ["CDI no Caixa / Custo", `${fmtPct(s.cash_yield_return, 1, true)} / -${fmtPct(s.total_cost_drag, 2)}`],
+        ["Operações (L / S)", `${s.n_trades} (${lTr}L / ${sTr}S)`],
+        [
+          "Hit Rate / Corr BOVA",
+          `${fmtPct(s.hit_rate, 1)} / ${corrStr}`,
+        ],
+        [
+          "Exp. Média (L / S)",
+          `${fmtPct(s.avg_long_exposure, 1)} / ${fmtPct(s.avg_short_exposure, 1)}`,
+        ],
+        ["CDI Garantia / Custo", `${fmtPct(s.cash_yield_return, 1, true)} / -${fmtPct(s.total_cost_drag, 2)}`],
       ];
       opsItems.forEach(([lbl, val]) => {
         const cell = document.createElement("div");

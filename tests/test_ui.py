@@ -116,6 +116,8 @@ def test_ui_serves_static_and_status(tmp_path: Path) -> None:
     r_html = client.get("/")
     assert r_html.status_code == 200
     assert "Radar de Regimes" in r_html.text
+    assert 'data-bt-mode="long_only"' in r_html.text
+    assert 'data-bt-mode="hedge_bova11"' in r_html.text
 
     assert client.get("/static/styles.css").status_code == 200
     assert client.get("/static/app.js").status_code == 200

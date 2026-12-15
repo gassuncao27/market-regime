@@ -11,10 +11,16 @@ import pandas as pd
 from pydantic import BaseModel, Field
 
 from market_regime import __version__
-from market_regime.config import AssetConfig, Settings, UniverseConfig, config_hash
+from market_regime.config import AssetConfig, BacktestMode, Settings, UniverseConfig, config_hash
 from market_regime.data.cdi import build_cdi_daily_series
 from market_regime.models.asymmetry import apply_fdr_and_classify, evaluate_asset_asymmetry
 from market_regime.models.regime import compute_asset_features
+
+_MODE_LABELS: dict[str, str] = {
+    "long_only": "Long-Only (CDI no caixa ocioso)",
+    "hedge_bova11": "Hedge 100% BOVA11 — Portable Alpha (CDI 100% + BTC)",
+    "long_short": "Long & Short (Trava ações + CDI no caixa)",
+}
 
 
 class TradeRecord(BaseModel):
@@ -42,12 +48,19 @@ class PerformanceMetrics(BaseModel):
     calmar: float
     pct_time_allocated: float
     avg_gross_exposure: float
+    avg_long_exposure: float = 0.0
+    avg_short_exposure: float = 0.0
     n_trades: int
+    n_long_trades: int = 0
+    n_short_trades: int = 0
     hit_rate: float | None
     payoff_ratio: float | None
     annual_turnover: float
     total_cost_drag: float
     cash_yield_return: float = 0.0
+    long_pnl_contrib: float = 0.0
+    short_pnl_contrib: float = 0.0
+    corr_bova11: float | None = None
 
 
 class BenchmarkMetrics(BaseModel):
@@ -74,6 +87,8 @@ class BacktestReport(BaseModel):
     generated_at: str
     config_hash: str
     version: str = __version__
+    mode: BacktestMode = "long_only"
+    mode_label: str = _MODE_LABELS["long_only"]
     rebalance_days: int
     burn_in_days: int
     execution_lag_days: int
@@ -230,19 +245,24 @@ def simulate_walkforward(
     cfg_hash: str = "custom",
     raw_dir: Path | None = None,
     cdi_daily: pd.Series | None = None,
+    mode: BacktestMode | None = None,
 ) -> BacktestReport:
     """Executa simulação walk-forward causal sobre features pré-computadas (100% causais).
 
-    Protocolo temporal:
-    - Rebalanceia a cada `rebalance_days` pregões a partir de `burn_in_days`.
-    - No dia de sinal D (`cal[i]`), avalia assimetria/FDR usando estritamente dados <= D.
-    - Executa os novos pesos no fechamento de `D + execution_lag_days` (`cal[i + lag]`),
-      pagando custo proporcional ao turnover (`|w_novo - w_anterior| * half_round_trip`).
-    - P&L diário no dia t reflete os pesos vigentes no fechamento de t - 1.
+    Modos suportados:
+    - `long_only`: opera somente compras OPERAVEL LONG (sem alavancagem) + CDI no caixa ocioso.
+    - `hedge_bova11`: Portable Alpha real na B3 — opera todas as compras OPERAVEL LONG (excluindo
+      BOVA11/WINFUT da ponta comprada) + hedge de 100% vendido em BOVA11, descontando taxa anual
+      de aluguel BTC e mantendo 100% do patrimônio em garantia rendendo CDI.
+    - `long_short`: opera compras e vendas com trava `W_short <= W_long_equity` sem alavancagem.
     """
     tradable_assets = [a for a in assets if a.role == "tradable" and a.id in features_by_id]
     if not tradable_assets:
         raise ValueError("Nenhum ativo tradable com dados disponíveis para o backtest.")
+
+    resolved_mode: BacktestMode = mode if mode is not None else settings.backtest.mode
+    if resolved_mode == "hedge_bova11" and "BOVA11" not in {a.id for a in tradable_assets}:
+        raise ValueError("Modo `hedge_bova11` exige o ativo BOVA11 presente no universo.")
 
     reb_days = rebalance_days if rebalance_days is not None else settings.backtest.rebalance_days
     burn_in = burn_in_days if burn_in_days is not None else settings.backtest.burn_in_days
@@ -253,8 +273,13 @@ def simulate_walkforward(
     )
     ann = settings.volatility.annualization_factor
 
-    # Ajusta horizonte primário de avaliação se rebalance_days customizado estiver em horizons
+    # Ajusta horizonte primário e direção conforme o modo escolhido
     sim_settings = settings.model_copy(deep=True)
+    if resolved_mode in ("long_only", "hedge_bova11"):
+        sim_settings.asymmetry.allow_short = False
+    elif resolved_mode == "long_short":
+        sim_settings.asymmetry.allow_short = True
+
     if reb_days != sim_settings.asymmetry.primary_horizon:
         if reb_days not in sim_settings.asymmetry.horizons:
             sim_settings.asymmetry.horizons = [reb_days, max(reb_days * 2, 20)]
@@ -299,17 +324,56 @@ def simulate_walkforward(
 
         classified = apply_fdr_and_classify(period_signals, settings=sim_settings)
         target_weights: dict[str, float] = {}
-        for s in classified:
-            if s.status == "OPERAVEL" and s.suggested_weight > 0.0:
-                sign = -1.0 if s.direction == "SHORT" else 1.0
-                target_weights[s.asset_id] = sign * float(s.suggested_weight)
-
-        # Garante invariante absoluta de exposição bruta <= max_portfolio_exposure
-        gross_sum = sum(abs(w) for w in target_weights.values())
         max_exp = sim_settings.risk.max_portfolio_exposure
-        if gross_sum > max_exp and gross_sum > 0.0:
-            scale = max_exp / gross_sum
-            target_weights = {k: v * scale for k, v in target_weights.items()}
+
+        if resolved_mode == "hedge_bova11":
+            # Portable Alpha real: compra todos os ativos OPERAVEL LONG (exceto BOVA11/WINFUT)
+            # e monta hedge exato de 100% vendido em BOVA11.
+            for s in classified:
+                if (
+                    s.status == "OPERAVEL"
+                    and s.direction == "LONG"
+                    and s.suggested_weight > 0.0
+                    and s.asset_id not in ("BOVA11", "WINFUT")
+                ):
+                    target_weights[s.asset_id] = float(s.suggested_weight)
+
+            long_sum = sum(target_weights.values())
+            if long_sum > max_exp and long_sum > 0.0:
+                scale = max_exp / long_sum
+                target_weights = {k: v * scale for k, v in target_weights.items()}
+                long_sum = max_exp
+
+            if long_sum > 1e-12:
+                target_weights["BOVA11"] = -long_sum
+        else:
+            for s in classified:
+                if s.status == "OPERAVEL" and s.suggested_weight > 0.0:
+                    sign = -1.0 if s.direction == "SHORT" else 1.0
+                    target_weights[s.asset_id] = sign * float(s.suggested_weight)
+
+            # Defesa em profundidade: trava de venda coberta por ações (W_short <= W_long_equity)
+            if resolved_mode == "long_short" and sim_settings.risk.cap_short_by_long_equities:
+                long_eq = sum(
+                    w
+                    for aid, w in target_weights.items()
+                    if w > 0.0 and asset_map[aid].asset_class == "br_equity"
+                )
+                short_sum = sum(-w for w in target_weights.values() if w < 0.0)
+                if short_sum > 1e-12:
+                    if long_eq <= 1e-12:
+                        target_weights = {k: v for k, v in target_weights.items() if v > 0.0}
+                    elif short_sum > long_eq:
+                        sc_s = long_eq / short_sum
+                        target_weights = {
+                            k: (v * sc_s if v < 0.0 else v) for k, v in target_weights.items()
+                        }
+
+            # Invariante absoluta de exposição bruta <= max_portfolio_exposure (sem alavancagem)
+            gross_sum = sum(abs(w) for w in target_weights.values())
+            if gross_sum > max_exp and gross_sum > 0.0:
+                scale = max_exp / gross_sum
+                target_weights = {k: v * scale for k, v in target_weights.items()}
 
         schedule[sig_idx + lag] = target_weights
 
@@ -331,9 +395,21 @@ def simulate_walkforward(
                 fallback_annual_rate=sim_settings.backtest.fallback_cdi_annual_rate,
                 annualization=ann,
             )
+        if resolved_mode == "hedge_bova11":
+            btc_pct = sim_settings.backtest.hedge_btc_annual_rate
+            cash_label = (
+                f"Portable Alpha: 100% do patrimônio em garantia CDI + "
+                f"hedge BOVA11 (aluguel BTC {btc_pct:.1%}/ano)"
+            )
     else:
         cdi_aligned = pd.Series(0.0, index=calendar, dtype="float64")
         cash_label = "Caixa não remunerado (0% a.a.)"
+
+    btc_daily_rate = (
+        sim_settings.backtest.hedge_btc_annual_rate / float(ann)
+        if resolved_mode == "hedge_bova11"
+        else 0.0
+    )
 
     # Séries normalizadas (base 1.0 em oos_dates[0]) para BOVA11, IVVB11 e CDI no gráfico da UI
     bova_base = (
@@ -354,11 +430,15 @@ def simulate_walkforward(
 
     daily_net_rets: list[float] = []
     daily_exposures: list[float] = []
+    daily_long_exposures: list[float] = []
+    daily_short_exposures: list[float] = []
     equity_curve: list[dict[str, float | str | None]] = []
     equity = 1.0
     total_turnover = 0.0
     total_cost_drag = 0.0
     total_cash_yield = 0.0
+    long_pnl_contrib = 0.0
+    short_pnl_contrib = 0.0
 
     for t_idx in range(oos_start_idx, len(calendar)):
         dt = calendar[t_idx]
@@ -368,18 +448,30 @@ def simulate_walkforward(
 
         # 1. Retorno bruto do dia com os pesos carregados desde t - 1 + CDI no caixa ocioso
         gross_ret = 0.0
-        gross_exp = sum(abs(w) for w in weights.values())
+        long_exp = sum(w for w in weights.values() if w > 0.0)
+        short_exp = sum(-w for w in weights.values() if w < 0.0)
+        gross_exp = long_exp + short_exp
         cash_ret = 0.0
         if t_idx > oos_start_idx:
             row_rets = daily_asset_rets.iloc[t_idx]
             for aid, w in weights.items():
-                if w != 0.0:
-                    gross_ret += w * float(row_rets[aid])
-            idle_cash = max(0.0, 1.0 - gross_exp)
+                if w > 0.0:
+                    r_leg = w * float(row_rets[aid])
+                    gross_ret += r_leg
+                    long_pnl_contrib += r_leg
+                elif w < 0.0:
+                    r_leg = w * float(row_rets[aid]) - abs(w) * btc_daily_rate
+                    gross_ret += r_leg
+                    short_pnl_contrib += r_leg
+            # No Portable Alpha (hedge 100% BOVA11), a ponta vendida financia a compra,
+            # mantendo 100% do patrimônio líquido em garantia rendendo CDI.
+            idle_cash = 1.0 if resolved_mode == "hedge_bova11" else max(0.0, 1.0 - gross_exp)
             cash_ret = idle_cash * cdi_today
             total_cash_yield += cash_ret
 
         daily_exposures.append(gross_exp)
+        daily_long_exposures.append(long_exp)
+        daily_short_exposures.append(short_exp)
 
         # 2. Se hoje é dia de execução (D + lag), aplica novos pesos no fechamento e paga custo
         cost_today = 0.0
@@ -502,14 +594,26 @@ def simulate_walkforward(
         rf_daily=cdi_oos,
     )
 
+    corr_bova11: float | None = None
+    if "BOVA11" in daily_asset_rets.columns:
+        bova_r = daily_asset_rets["BOVA11"].reindex(oos_dates)
+        if bova_r.std() > 1e-12 and ret_series.std() > 1e-12:
+            c_val = float(ret_series.corr(bova_r))
+            if np.isfinite(c_val):
+                corr_bova11 = c_val
+
     n_oos = len(oos_dates)
     years = max(n_oos / float(ann), 1e-6)
     annual_turnover = float(total_turnover / years)
     pct_allocated = float(np.mean([e > 1e-6 for e in daily_exposures])) if daily_exposures else 0.0
     avg_exposure = float(np.mean(daily_exposures)) if daily_exposures else 0.0
+    avg_long_exp = float(np.mean(daily_long_exposures)) if daily_long_exposures else 0.0
+    avg_short_exp = float(np.mean(daily_short_exposures)) if daily_short_exposures else 0.0
 
     # Estatísticas por trade
     n_trades = len(closed_trades)
+    n_long_trades = sum(1 for t in closed_trades if t.direction == "LONG")
+    n_short_trades = sum(1 for t in closed_trades if t.direction == "SHORT")
     hit_rate: float | None = None
     payoff_ratio: float | None = None
     if n_trades > 0:
@@ -533,12 +637,19 @@ def simulate_walkforward(
         calmar=calmar,
         pct_time_allocated=pct_allocated,
         avg_gross_exposure=avg_exposure,
+        avg_long_exposure=avg_long_exp,
+        avg_short_exposure=avg_short_exp,
         n_trades=n_trades,
+        n_long_trades=n_long_trades,
+        n_short_trades=n_short_trades,
         hit_rate=hit_rate,
         payoff_ratio=payoff_ratio,
         annual_turnover=annual_turnover,
         total_cost_drag=total_cost_drag,
         cash_yield_return=total_cash_yield,
+        long_pnl_contrib=long_pnl_contrib,
+        short_pnl_contrib=short_pnl_contrib,
+        corr_bova11=corr_bova11,
     )
 
     benchmarks = _compute_benchmarks(close_df, oos_dates, annualization=ann, cdi_oos=cdi_oos)
@@ -546,6 +657,8 @@ def simulate_walkforward(
     return BacktestReport(
         generated_at=datetime.now().isoformat(timespec="seconds"),
         config_hash=cfg_hash,
+        mode=resolved_mode,
+        mode_label=_MODE_LABELS[resolved_mode],
         rebalance_days=reb_days,
         burn_in_days=burn_in,
         execution_lag_days=lag,
@@ -599,6 +712,7 @@ def run_sensitivity_analysis(
     settings: Settings,
     cfg_hash: str = "custom",
     raw_dir: Path | None = None,
+    mode: BacktestMode | None = None,
 ) -> list[SensitivityRow]:
     """Roda grade enxuta de sensibilidade (custos 10/20/30 bps e cadências 10/15/20d)."""
     scenarios: list[tuple[str, int, float | None]] = [
@@ -619,6 +733,7 @@ def run_sensitivity_analysis(
             cost_override_bps=cost_bps,
             cfg_hash=cfg_hash,
             raw_dir=raw_dir,
+            mode=mode,
         )
         s = rep.strategy
         rows.append(
@@ -644,6 +759,7 @@ def run_backtest(
     cost_override_bps: float | None = None,
     tickers: list[str] | None = None,
     include_sensitivity: bool = False,
+    mode: BacktestMode | None = None,
 ) -> BacktestReport:
     """Entrypoint de alto nível do backtest walk-forward sobre os dados locais."""
     assets, features_by_id = _load_or_compute_features(
@@ -659,6 +775,7 @@ def run_backtest(
         cost_override_bps=cost_override_bps,
         cfg_hash=cfg_h,
         raw_dir=raw_dir,
+        mode=mode,
     )
     if include_sensitivity:
         report.sensitivity = run_sensitivity_analysis(
@@ -667,6 +784,7 @@ def run_backtest(
             settings=settings,
             cfg_hash=cfg_h,
             raw_dir=raw_dir,
+            mode=mode,
         )
     return report
 
@@ -681,6 +799,7 @@ def format_backtest_markdown(report: BacktestReport) -> str:
         f"# Diagnóstico Walk-Forward — Radar de Regimes ({s.start_date} a {s.end_date})",
         "",
         f"- **Gerado em:** {report.generated_at}",
+        f"- **Modo:** {report.mode_label}",
         (
             f"- **Config Hash:** `{report.config_hash}` | "
             f"**Ativos ProfitChart:** {report.n_tradable_assets}"
@@ -703,9 +822,19 @@ def format_backtest_markdown(report: BacktestReport) -> str:
         f"| Max Drawdown | {s.max_drawdown:.2%} |",
         f"| Calmar Ratio | {s.calmar:.2f} |",
         f"| Tempo Alocado (% pregões) | {s.pct_time_allocated:.1%} |",
-        f"| Exposição Bruta Média | {s.avg_gross_exposure:.1%} |",
+        (
+            f"| Exposição Bruta Média (Long / Short) | "
+            f"{s.avg_gross_exposure:.1%} ({s.avg_long_exposure:.1%} / {s.avg_short_exposure:.1%}) |"
+        ),
         f"| Contribuição do Caixa (CDI) | {s.cash_yield_return:+.2%} |",
-        f"| Número de Operações | {s.n_trades} |",
+        (
+            f"| Contribuição Bruta (Long / Short) | "
+            f"{s.long_pnl_contrib:+.2%} / {s.short_pnl_contrib:+.2%} |"
+        ),
+        (
+            f"| Número de Operações (Long / Short) | "
+            f"{s.n_trades} ({s.n_long_trades} / {s.n_short_trades}) |"
+        ),
         f"| Hit Rate (líquido) | {hit_str} |",
         f"| Payoff Ratio (ganho/perda) | {payoff_str} |",
         f"| Turnover Anual (1-via) | {s.annual_turnover:.2f}x |",

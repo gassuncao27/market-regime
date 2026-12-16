@@ -328,7 +328,7 @@ def simulate_walkforward(
 
         if resolved_mode == "hedge_bova11":
             # Portable Alpha real: compra todos os ativos OPERAVEL LONG (exceto BOVA11/WINFUT)
-            # e monta hedge exato de 100% vendido em BOVA11.
+            # respeitando o teto por classe (max_class_exposure) e monta hedge 100% em BOVA11.
             for s in classified:
                 if (
                     s.status == "OPERAVEL"
@@ -337,6 +337,18 @@ def simulate_walkforward(
                     and s.asset_id not in ("BOVA11", "WINFUT")
                 ):
                     target_weights[s.asset_id] = float(s.suggested_weight)
+
+            # Defesa em profundidade: garante teto por classe na ponta comprada
+            max_cls_exp = sim_settings.risk.max_class_exposure
+            cls_groups: dict[str, list[str]] = {}
+            for aid in target_weights:
+                cls_groups.setdefault(asset_map[aid].asset_class, []).append(aid)
+            for aids in cls_groups.values():
+                c_sum = sum(target_weights[aid] for aid in aids)
+                if c_sum > max_cls_exp and c_sum > 0.0:
+                    sc_c = max_cls_exp / c_sum
+                    for aid in aids:
+                        target_weights[aid] *= sc_c
 
             long_sum = sum(target_weights.values())
             if long_sum > max_exp and long_sum > 0.0:

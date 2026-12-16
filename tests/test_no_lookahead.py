@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 
 from market_regime.config import Settings
+from market_regime.models.asymmetry import compute_causal_fx_corr
 from market_regime.models.regime import compute_asset_features
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -112,3 +113,28 @@ def test_zero_lookahead_on_cached_real_asset_if_available() -> None:
         rtol=1e-12,
         atol=1e-12,
     )
+
+
+def test_fx_corr_60d_zero_lookahead() -> None:
+    """Choque extremo em t > T no ativo ou no câmbio não altera fx_corr_60d calculado em T."""
+    rng = np.random.default_rng(314)
+    idx = pd.bdate_range("2025-01-02", periods=150)
+    fx_full = pd.Series(rng.normal(0.0, 0.008, size=150), index=idx)
+    asset_full = pd.Series(0.6 * fx_full.to_numpy() + rng.normal(0.0, 0.01, size=150), index=idx)
+
+    cutoff = 110
+    corr_trunc = compute_causal_fx_corr(
+        asset_full.iloc[:cutoff], fx_full.iloc[:cutoff], window=60
+    )
+
+    # Injeta choque gigantesco e anticorrelação perfeita após cutoff na série completa do FX
+    fx_shocked = fx_full.copy()
+    fx_shocked.iloc[cutoff:] = -5.0 * asset_full.iloc[cutoff:]
+
+    corr_with_future_fx = compute_causal_fx_corr(
+        asset_full.iloc[:cutoff], fx_shocked, window=60
+    )
+
+    assert corr_trunc is not None
+    assert corr_trunc > 0.2
+    assert corr_with_future_fx == pytest.approx(corr_trunc, rel=1e-12, abs=1e-12)

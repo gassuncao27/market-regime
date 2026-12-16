@@ -8,6 +8,7 @@ from market_regime.models.asymmetry import (
     analyze_universe,
     apply_fdr_and_classify,
     build_macro_summary,
+    compute_causal_fx_corr,
     evaluate_asset_asymmetry,
 )
 from market_regime.models.regime import (
@@ -34,6 +35,7 @@ __all__ = [
     "build_macro_summary",
     "close_to_close_vol",
     "compute_asset_features",
+    "compute_causal_fx_corr",
     "compute_regime_features",
     "compute_structure_features",
     "compute_volatility_features",

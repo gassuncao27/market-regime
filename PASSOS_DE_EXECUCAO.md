@@ -15,7 +15,7 @@
 
 ### Fase 2 — Expansão para os 20 Principais BDRs Líquidos (B3 / ProfitChart)
 - [x] **Passo 2.1:** Universo dos 20 BDRs Líquidos (`br_bdr`), Custos e Validação Empírica de Dados
-- [ ] **Passo 2.2:** Controle de Concentração por Classe, Diagnóstico Cambial (`fx_corr_60d`) e Backtest Walk-Forward
+- [x] **Passo 2.2:** Controle de Concentração por Classe, Diagnóstico Cambial (`fx_corr_60d`) e Backtest Walk-Forward
 - [ ] **Passo 2.3:** Relatório Quinzenal e Mini UI Segmentados (Brasil vs. BDRs) + Validação Ponta a Ponta. Relatório gerado na interface também.
 
 ---
@@ -231,10 +231,10 @@ Adicionar a nova classe `br_bdr` com os **20 principais BDRs líquidos da B3/Pro
 
 ### Passo 2.2 — Controle de Concentração por Classe, Diagnóstico Cambial (`fx_corr_60d`) e Backtest Walk-Forward
 
-**Status:** `[ ] Pendente`
+**Status:** `[x] Concluído`
 
 #### Objetivo
-Proteger a carteira contra concentração excessiva em um único bloco (ex.: só Big Tech/Dólar ou só Brasil), expor a sensibilidade cambial causal (`fx_corr_60d`) de cada ativo e validar o ganho (ou custo) real da inclusão dos 12 BDRs via backtest *walk-forward* com CDI no caixa.
+Proteger a carteira contra concentração excessiva em um único bloco (ex.: só Big Tech/Dólar ou só Brasil), expor a sensibilidade cambial causal (`fx_corr_60d`) de cada ativo e validar o ganho (ou custo) real da inclusão dos 20 BDRs via backtest *walk-forward* com CDI no caixa.
 
 #### Entregáveis (Arquivos)
 - Atualização de `src/market_regime/models/asymmetry.py` (aplicação do teto `max_class_exposure` por `asset_class` antes do teto global de portfólio + campo `fx_corr_60d: float | None` em `AssetSignal` + resumo de alocação por bloco no `MacroSummary`)
@@ -243,14 +243,14 @@ Proteger a carteira contra concentração excessiva em um único bloco (ex.: só
 - Atualização de `tests/test_asymmetry.py` e `tests/test_backtest.py` (testar teto por classe `max_class_exposure`, isolamento de custos `br_bdr` e comportamento do portfólio combinado)
 
 #### Tarefas Técnicas
-1. **Correlação Cambial Causal (`fx_corr_60d`):** calcular correlação rolling de 60 pregões entre os log-retornos diários do ativo e a série do dólar (`WDOFUT` / `USDBRL=X`) alinhada estritamente em datas `<= as_of_date`, retornando `None` se a série de dólar não estiver disponível (degradação graciosa em testes isolados).
+1. **Correlação Cambial Causal (`fx_corr_60d`):** calcular correlação rolling de 60 pregões entre os log-retornos de 5 pregões (semanais, evitando distorção de fechamento assíncrono UTC vs. B3) do ativo e a série do dólar (`WDOFUT` / `BRL=X`) alinhada estritamente em datas `<= as_of_date`, retornando `None` se a série de dólar não estiver disponível (degradação graciosa em testes isolados).
 2. **Teto de Exposição por Classe (`max_class_exposure`):** dentro de `apply_fdr_and_classify`, após calcular os pesos individuais por *vol-targeting*, escalar proporcionalmente qualquer `asset_class` cuja soma de pesos `OPERAVEL` ultrapasse `settings.risk.max_class_exposure` (ex.: `50%`) — e em seguida aplicar o teto global `max_portfolio_exposure` (`100%`).
-3. **Validação Walk-Forward Empírica:** rodar `radar analyze` e `radar backtest --sensitivity` sobre o universo expandido (39 ativos `tradable` com CDI no caixa) e comparar objetivamente CAGR, Sharpe (ex. CDI), Volatilidade, Max Drawdown, Hit Rate e Payoff contra o baseline da Fase 1 (`+12.86% a.a.`, Sharpe `0.32`, Max DD `-17.03%`).
+3. **Validação Walk-Forward Empírica:** rodar `radar analyze` e `radar backtest --sensitivity` sobre o universo expandido (47 ativos `tradable` com CDI oficial no caixa) e comparar objetivamente CAGR, Sharpe (ex. CDI), Volatilidade, Max Drawdown, Hit Rate e Payoff contra o baseline da Fase 1.
 
 #### Critérios de Aceitação (Definition of Done)
-- [ ] `pytest` completo passa 100% (incluindo prova de zero *look-ahead bias* para `fx_corr_60d` e teste unitário do teto por classe `max_class_exposure`).
-- [ ] `ruff check src tests` passa sem erros.
-- [ ] `radar analyze` e `radar backtest` executam sobre os 46 ativos reais e os resultados comparativos Fase 1 vs. Fase 2 ficam registrados na tabela de progresso abaixo.
+- [x] `pytest` completo passa 100% (incluindo prova de zero *look-ahead bias* para `fx_corr_60d` e teste unitário do teto por classe `max_class_exposure`).
+- [x] `ruff check src tests` passa sem erros.
+- [x] `radar analyze` e `radar backtest` executam sobre os 54 ativos reais (47 ProfitChart + 7 macro) e os resultados comparativos Fase 1 vs. Fase 2 ficam registrados na tabela de progresso abaixo.
 
 ---
 
@@ -296,3 +296,4 @@ Integrar o bloco de BDRs com total clareza editorial no relatório quinzenal (Ma
 | 2026-12-14 | 5+ | Concluído | Melhorias pós-Fase 1: remuneração de caixa ocioso em 100% CDI (`data/cdi.py` com BCB SGS 12 + fallback histórico anual BR, Sharpe em excesso sobre CDI -> CAGR `+12.86%`, Sharpe `0.32`, Max DD `-17.03%` vs BOVA11 `+10.38%` / `0.16` / `-46.93%`), modal com gráfico SVG interativo da curva de capital (`Radar` vs `BOVA11`/`IVVB11`/`CDI`) e visualizador interno de relatórios PDF/Markdown na mini UI. | `pytest` (39 passed), `ruff check` (0 erros) |
 | 2026-12-14 | F2-Plan | Concluído | Adição da **Fase 2** (expansão para os 12 principais BDRs líquidos na B3/ProfitChart, teto por classe, correlação cambial causal `fx_corr_60d` e segmentação no relatório/UI) em `PLANO_DO_PROJETO.md` e em 3 passos (`2.1`, `2.2`, `2.3`) no `PASSOS_DE_EXECUCAO.md`. | N/A |
 | 2026-12-16 | 2.1 | Concluído | Integração da API paga **Dados de Mercado** (`dadosdemercado.py`, CDI diário oficial `/macro/cdi-daily`, correção de `/data/` no `.gitignore`) + cadastro da classe `br_bdr` (`costs_bps.br_bdr=20`, `max_class_exposure=0.50`) com os **20 BDRs mais líquidos da B3** (universo total: 54 ativos = 47 ProfitChart + 7 macro). Auditoria empírica detectou splits/paridades não ajustados em 10 BDRs no Dados de Mercado (`NFLX34`, `AVGO34`, `AMZO34`, etc.) -> implementada guarda automática de integridade (`|ret|>75%`) em `fetcher.py` com fallback automático para `yfinance` ajustado. Todos os 20 BDRs validados com `>=833` pregões e `0 ERROR`. | `pytest` (42 passed), `ruff check` (0 erros), `radar fetch` (54 ativos, `0 ERROR`) |
+| 2026-12-16 | 2.2 | Concluído | Controle de concentração por classe (`max_class_exposure=0.50` aplicado antes do teto global em `asymmetry.py` e `walkforward.py`), `exposure_by_class` no `MacroSummary` e diagnóstico cambial estritamente causal `fx_corr_60d` (`compute_causal_fx_corr` com log-retornos de 5 pregões contra `WDOFUT`, imune ao fechamento assíncrono UTC vs. B3: `IMAB11 -0.72`, `BOVA11 -0.67`, `BERK34 +0.61`, `IVVB11 +0.54`). **Comparativo Walk-Forward OOS (2017–2026, CDI oficial):** **Long-Only** Fase 1 (27 ativos: CAGR `+18.29%`, Vol `15.09%`, Sharpe `0.60`, Max DD `-19.17%`, Calmar `0.95`) → **Fase 2 (47 ativos c/ 20 BDRs: CAGR `+18.41%`, Vol `14.41%`, Sharpe `0.62`, Max DD `-14.95%`, Calmar `1.23`, 490 trades)**; **Hedge 100% BOVA11** Fase 1 (CAGR `+12.96%`, Vol `9.91%`, Sharpe `0.38`, Max DD `-10.04%`) → Fase 2 (CAGR `+13.57%`, Vol `13.73%`, Sharpe `0.34`, Max DD `-26.81%`, evidenciando descasamento de beta BRL vs. USD ao fazer hedge exclusivo em BOVA11 contra carteira com BDRs). | `pytest` (44 passed, inclui zero look-ahead `fx_corr_60d` e cap por classe), `ruff check` (0 erros), `radar analyze` (54 ativos, 15 `OPERAVEL`), `radar backtest --sensitivity` (`long_only` + `hedge_bova11`) |

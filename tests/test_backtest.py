@@ -307,3 +307,24 @@ def test_hedge_bova11_portable_alpha_and_long_only_modes() -> None:
         rep_hedge.strategy.avg_long_exposure, rel=1e-4
     )
     assert rep_hedge.strategy.cash_yield_return > rep_lo.strategy.cash_yield_return
+
+
+def test_walkforward_enforces_max_class_exposure_with_bdrs() -> None:
+    """4 BDRs com sinal forte não podem ultrapassar max_class_exposure (50%) no walk-forward."""
+    settings = Settings()
+    bdrs = [_make_asset(f"BDR{i}", asset_class="br_bdr") for i in range(4)]
+    feats = {
+        a.id: _make_positive_edge_features(n_days=620, drift=0.0035, vol_20d=0.12, seed=80 + i)
+        for i, a in enumerate(bdrs)
+    }
+
+    rep = simulate_walkforward(
+        assets=bdrs,
+        features_by_id=feats,
+        settings=settings,
+        burn_in_days=480,
+        mode="long_only",
+    )
+    max_exp = max(float(pt["exposure"]) for pt in rep.equity_curve)
+    assert rep.strategy.n_long_trades > 0
+    assert max_exp <= settings.risk.max_class_exposure + 1e-6

@@ -68,6 +68,7 @@ class AssetSignal(BaseModel):
     stress_prob: float | None = None
     stress_state: str | None = None
     regime_changed_10d: bool = False
+    fx_corr_60d: float | None = None
 
     direction: Direction = "NONE"
     cost_bps: float = 0.0
@@ -95,6 +96,7 @@ class MacroSummary(BaseModel):
     pct_vol_compressed: float
     avg_vol_20d_tradable: float | None
     regime_changes_10d_count: int
+    exposure_by_class: dict[str, float] = Field(default_factory=dict)
     headline: str
 
 
@@ -113,6 +115,52 @@ def _safe_float(value: object) -> float | None:
         return None
     f = float(value)
     return f if np.isfinite(f) else None
+
+
+def compute_causal_fx_corr(
+    asset_log_returns: pd.Series,
+    fx_log_returns: pd.Series | None,
+    window: int = 60,
+    min_obs: int = 30,
+    return_horizon: int = 5,
+) -> float | None:
+    """Correlação cambial rolling (60d) estritamente causal contra USD/BRL até a data de corte.
+
+    Usa retornos log acumulados de `return_horizon=5` pregões (semanais) para eliminar o efeito
+    de fechamento assíncrono (non-synchronous trading / fuso UTC vs. B3) entre ativos B3 e o
+    proxy `BRL=X` do Yahoo Finance, mantendo 100% de causalidade (`index <= as_of_ts`).
+    """
+    if fx_log_returns is None or asset_log_returns.empty or fx_log_returns.empty:
+        return None
+
+    as_of_ts = asset_log_returns.index[-1]
+    fx_causal = fx_log_returns.loc[fx_log_returns.index <= as_of_ts]
+    if fx_causal.empty:
+        return None
+
+    if return_horizon > 1:
+        asset_ret = asset_log_returns.rolling(return_horizon, min_periods=return_horizon).sum()
+        fx_ret = fx_causal.rolling(return_horizon, min_periods=return_horizon).sum()
+    else:
+        asset_ret = asset_log_returns
+        fx_ret = fx_causal
+
+    joined = pd.concat(
+        [asset_ret.rename("asset"), fx_ret.rename("fx")],
+        axis=1,
+        join="inner",
+    ).dropna()
+    tail = joined.tail(window)
+    if len(tail) < min_obs:
+        return None
+
+    a_vals = tail["asset"].to_numpy(dtype="float64")
+    f_vals = tail["fx"].to_numpy(dtype="float64")
+    if float(np.std(a_vals)) <= 1e-12 or float(np.std(f_vals)) <= 1e-12:
+        return None
+
+    corr = float(np.corrcoef(a_vals, f_vals)[0, 1])
+    return corr if np.isfinite(corr) else None
 
 
 def _select_spaced_indices(indices: np.ndarray, min_spacing: int) -> np.ndarray:
@@ -268,6 +316,7 @@ def evaluate_asset_asymmetry(
     features: pd.DataFrame,
     settings: Settings,
     data_source: str = "Direta",
+    fx_log_returns: pd.Series | None = None,
 ) -> AssetSignal:
     """Avalia regime atual e distribuição condicional causal de um único ativo."""
     if features.empty:
@@ -286,6 +335,11 @@ def evaluate_asset_asymmetry(
     stress_state = None if pd.isna(last_row.get("stress_state")) else str(last_row["stress_state"])
 
     cost_bps = settings.costs_bps.for_class(asset.asset_class) if asset.role == "tradable" else 0.0
+    fx_corr = (
+        compute_causal_fx_corr(features["log_return"], fx_log_returns, window=60)
+        if "log_return" in features.columns
+        else None
+    )
 
     signal = AssetSignal(
         asset_id=asset.id,
@@ -316,6 +370,7 @@ def evaluate_asset_asymmetry(
         stress_prob=_safe_float(last_row.get("stress_prob")),
         stress_state=stress_state,
         regime_changed_10d=bool(last_row.get("regime_changed_10d", False)),
+        fx_corr_60d=fx_corr,
         cost_bps=cost_bps,
     )
 
@@ -530,6 +585,21 @@ def apply_fdr_and_classify(
             else:
                 sig.invalidation_price = float(sig.last_close * (1.0 + inv_pct))
 
+    # Teto de exposição por classe de ativo (evita concentração excessiva em um único bloco,
+    # ex.: só Big Tech/BDRs ou só ações BR).
+    max_cls_exp = rcfg.max_class_exposure
+    for direction_key in ("LONG", "SHORT"):
+        by_cls: dict[str, list[AssetSignal]] = {}
+        for s in tradable:
+            if s.status == "OPERAVEL" and s.direction == direction_key and s.suggested_weight > 0.0:
+                by_cls.setdefault(s.asset_class, []).append(s)
+        for cls_sigs in by_cls.values():
+            cls_sum = sum(s.suggested_weight for s in cls_sigs)
+            if cls_sum > max_cls_exp and cls_sum > 0.0:
+                scale_cls = max_cls_exp / cls_sum
+                for s in cls_sigs:
+                    s.suggested_weight = float(s.suggested_weight * scale_cls)
+
     # Trava de venda coberta: financeiro vendido <= financeiro comprado em ações (br_equity)
     if rcfg.cap_short_by_long_equities:
         long_equity_weight = sum(
@@ -606,6 +676,13 @@ def build_macro_summary(signals: list[AssetSignal]) -> MacroSummary:
     vols = [s.vol_20d for s in tradable if s.vol_20d is not None]
     avg_vol = float(np.mean(vols)) if vols else None
 
+    exp_by_class: dict[str, float] = {}
+    for s in operavel:
+        if s.suggested_weight > 0.0:
+            exp_by_class[s.asset_class] = round(
+                exp_by_class.get(s.asset_class, 0.0) + float(s.suggested_weight), 6
+            )
+
     pct_stress = in_stress / len(signals)
     pct_comp = in_comp / len(signals)
 
@@ -641,6 +718,7 @@ def build_macro_summary(signals: list[AssetSignal]) -> MacroSummary:
         pct_vol_compressed=pct_comp,
         avg_vol_20d_tradable=avg_vol,
         regime_changes_10d_count=changes,
+        exposure_by_class=exp_by_class,
         headline=headline,
     )
 
@@ -716,6 +794,20 @@ def analyze_universe(
     cutoff_ts = pd.Timestamp(as_of_date) if as_of_date is not None else None
     assets = universe.filter_assets(tickers)
 
+    # Carrega série de log-retornos do dólar (WDOFUT) para cálculo causal de fx_corr_60d
+    fx_log_returns: pd.Series | None = None
+    fx_path = raw_dir / "WDOFUT.parquet"
+    if fx_path.exists():
+        try:
+            fx_df = pd.read_parquet(fx_path)
+            if cutoff_ts is not None:
+                fx_df = fx_df.loc[fx_df.index <= cutoff_ts]
+            if len(fx_df) >= 30:
+                fx_adj = fx_df["adj_close"].astype("float64")
+                fx_log_returns = np.log(fx_adj / fx_adj.shift(1)).dropna()
+        except Exception:  # noqa: BLE001
+            fx_log_returns = None
+
     signals: list[AssetSignal] = []
     skipped: list[dict[str, str]] = []
 
@@ -742,7 +834,13 @@ def analyze_universe(
             src_label = _detect_data_source(
                 asset, manual_dir, base_dir=base_dir, fetch_sources=fetch_sources
             )
-            sig = evaluate_asset_asymmetry(asset, feats, settings=settings, data_source=src_label)
+            sig = evaluate_asset_asymmetry(
+                asset,
+                feats,
+                settings=settings,
+                data_source=src_label,
+                fx_log_returns=fx_log_returns,
+            )
             signals.append(sig)
         except Exception as exc:  # noqa: BLE001
             skipped.append({"asset_id": asset.id, "reason": str(exc)})

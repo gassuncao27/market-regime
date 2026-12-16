@@ -176,13 +176,16 @@ def test_real_long_and_short_asymmetry_detected_as_operavel() -> None:
 
 
 def test_portfolio_cap_and_macro_isolation() -> None:
-    """Garante teto de exposição total (100%) e isolamento total de ativos macro_context do FDR."""
+    """Garante teto por classe (50%), teto global (100%) e isolamento de macro_context do FDR."""
     settings = Settings()
+    # 3 classes x 3 ativos (cada classe pediria 75%, limitada a 50% -> total 150% -> cap 100%)
+    classes = ["br_equity", "br_bdr", "br_etf"]
     tradable_signals = []
-    for i in range(6):
-        a = _make_asset(f"EDGE{i}")
-        f = _make_engineered_features(fwd_drift=0.004, vol_20d=0.10, seed=50 + i)
-        tradable_signals.append(evaluate_asset_asymmetry(a, f, settings=settings))
+    for c_idx, cls in enumerate(classes):
+        for i in range(3):
+            a = _make_asset(f"EDGE_{c_idx}_{i}", asset_class=cls)
+            f = _make_engineered_features(fwd_drift=0.004, vol_20d=0.10, seed=50 + c_idx * 10 + i)
+            tradable_signals.append(evaluate_asset_asymmetry(a, f, settings=settings))
 
     # Sem macro
     only_tradable = apply_fdr_and_classify(
@@ -190,6 +193,24 @@ def test_portfolio_cap_and_macro_isolation() -> None:
     )
     total_w = sum(s.suggested_weight for s in only_tradable)
     assert total_w == pytest.approx(settings.risk.max_portfolio_exposure, abs=1e-9)
+    for cls in classes:
+        cls_w = sum(s.suggested_weight for s in only_tradable if s.asset_class == cls)
+        assert cls_w <= settings.risk.max_class_exposure + 1e-9
+
+    # Testa teto por classe isolado: 4 BDRs (pediriam 100%) limitados a 50%
+    bdr_only = [
+        evaluate_asset_asymmetry(
+            _make_asset(f"BDR{i}", asset_class="br_bdr"),
+            _make_engineered_features(fwd_drift=0.004, vol_20d=0.10, seed=200 + i),
+            settings=settings,
+        )
+        for i in range(4)
+    ]
+    bdr_classified = apply_fdr_and_classify(bdr_only, settings=settings)
+    assert sum(s.suggested_weight for s in bdr_classified) == pytest.approx(
+        settings.risk.max_class_exposure, abs=1e-9
+    )
+    assert all(s.cost_bps == 20.0 for s in bdr_classified)
 
     # Com 5 ativos macro_context adicionados -> q_values dos tradables devem ser idênticos
     macro_signals = []

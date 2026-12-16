@@ -18,7 +18,7 @@ from market_regime.models.regime import compute_asset_features
 
 _MODE_LABELS: dict[str, str] = {
     "long_only": "Long-Only (CDI no caixa ocioso)",
-    "hedge_bova11": "Hedge 100% BOVA11 — Portable Alpha (CDI 100% + BTC)",
+    "hedge_bova11": "Hedge 100% BOVA11 / IVVB11 — Portable Alpha (CDI 100% + BTC)",
     "long_short": "Long & Short (Trava ações + CDI no caixa)",
 }
 
@@ -327,14 +327,21 @@ def simulate_walkforward(
         max_exp = sim_settings.risk.max_portfolio_exposure
 
         if resolved_mode == "hedge_bova11":
-            # Portable Alpha real: compra todos os ativos OPERAVEL LONG (exceto BOVA11/WINFUT)
-            # respeitando o teto por classe (max_class_exposure) e monta hedge 100% em BOVA11.
+            # Portable Alpha real: compra todos os ativos OPERAVEL LONG (exceto os próprios
+            # índices de hedge) respeitando `max_class_exposure`. BDRs (`br_bdr`) recebem
+            # hedge de 100% vendido em IVVB11 (mesmo fator EUA + USD/BRL); demais ativos
+            # recebem hedge de 100% vendido em BOVA11.
+            has_ivvb = "IVVB11" in asset_map
+            excluded_hedge_ids = {"BOVA11", "WINFUT"}
+            if has_ivvb:
+                excluded_hedge_ids.update({"IVVB11", "WSPFUT"})
+
             for s in classified:
                 if (
                     s.status == "OPERAVEL"
                     and s.direction == "LONG"
                     and s.suggested_weight > 0.0
-                    and s.asset_id not in ("BOVA11", "WINFUT")
+                    and s.asset_id not in excluded_hedge_ids
                 ):
                     target_weights[s.asset_id] = float(s.suggested_weight)
 
@@ -356,8 +363,20 @@ def simulate_walkforward(
                 target_weights = {k: v * scale for k, v in target_weights.items()}
                 long_sum = max_exp
 
-            if long_sum > 1e-12:
-                target_weights["BOVA11"] = -long_sum
+            bdr_long_sum = sum(
+                w for aid, w in target_weights.items() if asset_map[aid].asset_class == "br_bdr"
+            )
+            other_long_sum = long_sum - bdr_long_sum
+            ivvb_ready = has_ivvb and pd.notna(close_df.loc[sig_date, "IVVB11"])
+
+            if bdr_long_sum > 1e-12:
+                if ivvb_ready:
+                    target_weights["IVVB11"] = -bdr_long_sum
+                else:
+                    other_long_sum += bdr_long_sum
+
+            if other_long_sum > 1e-12:
+                target_weights["BOVA11"] = -other_long_sum
         else:
             for s in classified:
                 if s.status == "OPERAVEL" and s.suggested_weight > 0.0:
@@ -411,7 +430,7 @@ def simulate_walkforward(
             btc_pct = sim_settings.backtest.hedge_btc_annual_rate
             cash_label = (
                 f"Portable Alpha: 100% do patrimônio em garantia CDI + "
-                f"hedge BOVA11 (aluguel BTC {btc_pct:.1%}/ano)"
+                f"hedge BOVA11 (BR) / IVVB11 (BDRs) (aluguel BTC {btc_pct:.1%}/ano)"
             )
     else:
         cdi_aligned = pd.Series(0.0, index=calendar, dtype="float64")

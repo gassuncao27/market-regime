@@ -309,6 +309,49 @@ def test_hedge_bova11_portable_alpha_and_long_only_modes() -> None:
     assert rep_hedge.strategy.cash_yield_return > rep_lo.strategy.cash_yield_return
 
 
+def test_hedge_mode_hedges_bdrs_with_ivvb11_and_br_with_bova11() -> None:
+    """No modo hedge 100%, BDRs (`br_bdr`) são hedgeados em IVVB11 e ativos BR em BOVA11."""
+    settings = Settings()
+    a_eq = _make_asset("EQTL3", asset_class="br_equity")
+    a_bdr = _make_asset("NVDC34", asset_class="br_bdr")
+    a_bova = _make_asset("BOVA11", asset_class="br_etf")
+    a_ivvb = _make_asset("IVVB11", asset_class="br_etf")
+
+    f_eq = _make_positive_edge_features(n_days=620, drift=0.003, vol_20d=0.20, seed=71)
+    f_bdr = _make_positive_edge_features(n_days=620, drift=0.0035, vol_20d=0.22, seed=72)
+    f_bova = _make_positive_edge_features(n_days=620, drift=0.001, vol_20d=0.20, seed=73)
+    f_ivvb = _make_positive_edge_features(n_days=620, drift=0.001, vol_20d=0.20, seed=74)
+
+    # 1. Carteira combinada (BR + BDR): deve abrir short tanto em BOVA11 quanto em IVVB11
+    rep_mix = simulate_walkforward(
+        assets=[a_eq, a_bdr, a_bova, a_ivvb],
+        features_by_id={"EQTL3": f_eq, "NVDC34": f_bdr, "BOVA11": f_bova, "IVVB11": f_ivvb},
+        settings=settings,
+        burn_in_days=480,
+        mode="hedge_bova11",
+    )
+    short_ids_mix = {t.asset_id for t in rep_mix.recent_trades if t.direction == "SHORT"}
+    assert "IVVB11" in short_ids_mix
+    assert "BOVA11" in short_ids_mix
+    assert rep_mix.strategy.avg_short_exposure == pytest.approx(
+        rep_mix.strategy.avg_long_exposure, rel=1e-4
+    )
+
+    # 2. Carteira somente BDR: hedge 100% exclusivo em IVVB11 (zero short em BOVA11)
+    rep_bdr_only = simulate_walkforward(
+        assets=[a_bdr, a_bova, a_ivvb],
+        features_by_id={"NVDC34": f_bdr, "BOVA11": f_bova, "IVVB11": f_ivvb},
+        settings=settings,
+        burn_in_days=480,
+        mode="hedge_bova11",
+    )
+    short_ids_bdr = {t.asset_id for t in rep_bdr_only.recent_trades if t.direction == "SHORT"}
+    assert short_ids_bdr == {"IVVB11"}
+    assert rep_bdr_only.strategy.avg_short_exposure == pytest.approx(
+        rep_bdr_only.strategy.avg_long_exposure, rel=1e-4
+    )
+
+
 def test_walkforward_enforces_max_class_exposure_with_bdrs() -> None:
     """4 BDRs com sinal forte não podem ultrapassar max_class_exposure (50%) no walk-forward."""
     settings = Settings()

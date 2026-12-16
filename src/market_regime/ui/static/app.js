@@ -367,7 +367,7 @@
         const bt = data.backtest;
         const modeTag =
           bt.mode === "hedge_bova11"
-            ? "Hedge 100% BOVA11"
+            ? "Hedge 100% BOVA11/IVVB11"
             : bt.mode === "long_short"
               ? "Long & Short"
               : "Long-Only";
@@ -736,7 +736,7 @@
 
       const modeTitle =
         data.mode === "hedge_bova11"
-          ? "Radar Hedge 100% BOVA11 (Portable Alpha)"
+          ? "Radar Hedge 100% BOVA11 / IVVB11 (Portable Alpha)"
           : data.mode === "long_short"
             ? "Radar Long & Short (CDI)"
             : "Radar Long-Only (CDI)";

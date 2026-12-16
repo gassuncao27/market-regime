@@ -38,6 +38,15 @@ def _setup_workspace(tmp_path: Path) -> Path:
                 currency="BRL",
             ),
             AssetConfig(
+                id="BERK34",
+                ticker_profit="BERK34",
+                ticker_data="BERK34.SA",
+                name="Berkshire Hathaway BDR",
+                asset_class="br_bdr",
+                role="tradable",
+                currency="BRL",
+            ),
+            AssetConfig(
                 id="VIX",
                 ticker_profit="VIX",
                 ticker_data="^VIX",
@@ -61,17 +70,18 @@ def _setup_workspace(tmp_path: Path) -> Path:
         config_hash="112233445566",
         macro=MacroSummary(
             as_of_date="2026-12-12",
-            total_assets=2,
-            tradable_count=1,
+            total_assets=3,
+            tradable_count=2,
             macro_count=1,
-            operavel_count=1,
+            operavel_count=2,
             monitorar_count=0,
             neutro_count=0,
             pct_in_stress=0.5,
             pct_vol_compressed=0.0,
             avg_vol_20d_tradable=0.35,
             regime_changes_10d_count=1,
-            headline="Estresse Moderado — 1 assimetria validada no ProfitChart.",
+            exposure_by_class={"br_equity": 0.25, "br_bdr": 0.20},
+            headline="Estresse Moderado — 2 assimetrias validadas no ProfitChart.",
         ),
         signals=[
             AssetSignal(
@@ -88,6 +98,7 @@ def _setup_workspace(tmp_path: Path) -> Path:
                 last_close=34.84,
                 regime_label="RANGE__NORMAL",
                 regime_pt="Lateral/Range + Vol Normal",
+                fx_corr_60d=-0.68,
                 direction="LONG",
                 horizon_10d=HorizonStats(
                     horizon_days=10,
@@ -100,7 +111,35 @@ def _setup_workspace(tmp_path: Path) -> Path:
                 suggested_weight=0.25,
                 invalidation_price=31.27,
                 invalidation_pct=0.10,
-            )
+            ),
+            AssetSignal(
+                asset_id="BERK34",
+                ticker_profit="BERK34",
+                ticker_data="BERK34.SA",
+                name="Berkshire Hathaway BDR",
+                asset_class="br_bdr",
+                role="tradable",
+                currency="BRL",
+                is_proxy=False,
+                data_source="Direta",
+                as_of_date="2026-12-12",
+                last_close=159.80,
+                regime_label="RANGE__STRESSED",
+                regime_pt="Lateral/Range + Vol Estressada",
+                fx_corr_60d=0.61,
+                direction="LONG",
+                horizon_10d=HorizonStats(
+                    horizon_days=10,
+                    n_samples=64,
+                    net_median=0.027,
+                    asymmetry_ratio=2.43,
+                ),
+                q_value=0.005,
+                status="OPERAVEL",
+                suggested_weight=0.20,
+                invalidation_price=149.04,
+                invalidation_pct=0.067,
+            ),
         ],
     )
     (out_dir / "analysis_2026-12-12.json").write_text(
@@ -118,6 +157,10 @@ def test_ui_serves_static_and_status(tmp_path: Path) -> None:
     assert "Radar de Regimes" in r_html.text
     assert 'data-bt-mode="long_only"' in r_html.text
     assert 'data-bt-mode="hedge_bova11"' in r_html.text
+    assert 'data-class-filter="all"' in r_html.text
+    assert 'data-class-filter="br_equity"' in r_html.text
+    assert 'data-class-filter="br_bdr"' in r_html.text
+    assert 'data-class-filter="other"' in r_html.text
 
     assert client.get("/static/styles.css").status_code == 200
     assert client.get("/static/app.js").status_code == 200
@@ -125,11 +168,17 @@ def test_ui_serves_static_and_status(tmp_path: Path) -> None:
     r_status = client.get("/api/status")
     assert r_status.status_code == 200
     data = r_status.json()
-    assert data["universe"]["tradable"] == 1
+    assert data["universe"]["tradable"] == 2
+    assert data["universe"]["br_equity"] == 1
+    assert data["universe"]["br_bdr"] == 1
     assert data["universe"]["macro"] == 1
     assert data["analysis"]["as_of_date"] == "2026-12-12"
-    assert len(data["analysis"]["operaveis"]) == 1
-    assert data["analysis"]["operaveis"][0]["ticker_profit"] == "EQTL3"
+    assert len(data["analysis"]["operaveis"]) == 2
+    by_ticker = {item["ticker_profit"]: item for item in data["analysis"]["operaveis"]}
+    assert by_ticker["EQTL3"]["asset_class"] == "br_equity"
+    assert by_ticker["EQTL3"]["fx_corr_60d"] == -0.68
+    assert by_ticker["BERK34"]["asset_class"] == "br_bdr"
+    assert by_ticker["BERK34"]["fx_corr_60d"] == 0.61
 
 
 def test_ui_csv_upload_validation_and_security(tmp_path: Path) -> None:
@@ -213,6 +262,9 @@ def test_ui_action_report_and_path_traversal_protection(tmp_path: Path) -> None:
     r_md = client.get(reports[0]["md_url"])
     assert r_md.status_code == 200
     assert "EQTL3" in r_md.text
+    assert "BERK34" in r_md.text
+    assert "BDRs Líquidos (EUA na B3)" in r_md.text
+    assert "+0.61" in r_md.text
 
     # Proteção contra path traversal e arquivos fora da lista permitida
     assert client.get("/api/reports/2026-12-12/..%2F..%2Fconfig%2Fsettings.yaml").status_code in (

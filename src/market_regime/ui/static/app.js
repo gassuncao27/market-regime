@@ -25,10 +25,35 @@
   const tabRepMd = $("tab-rep-md");
   const repExternalLink = $("rep-external-link");
   const repViewerBody = $("rep-viewer-body");
+  const classFilterButtons = Array.from(document.querySelectorAll("[data-class-filter]"));
 
   let activeReport = null;
+  let latestAnalysis = null;
+  let activeClassFilter = "all";
 
   let pollTimer = null;
+
+  const CLASS_LABELS = {
+    br_equity: "Ação BR",
+    br_bdr: "BDR",
+    br_future: "Futuro",
+    br_rates: "Juros",
+    br_etf: "ETF",
+    commodity_future: "Commod.",
+  };
+
+  function fmtSignedNum(v, decimals = 2) {
+    if (v === null || v === undefined || Number.isNaN(v)) return "—";
+    const num = Number(v).toFixed(decimals);
+    return v > 0 ? `+${num}` : num;
+  }
+
+  function matchesClassFilter(assetClass, filter) {
+    if (filter === "all") return true;
+    if (filter === "br_equity") return assetClass === "br_equity";
+    if (filter === "br_bdr") return assetClass === "br_bdr";
+    return assetClass !== "br_equity" && assetClass !== "br_bdr";
+  }
 
   function fmtPct(v, decimals = 1, signed = false) {
     if (v === null || v === undefined || Number.isNaN(v)) return "—";
@@ -60,10 +85,14 @@
   }
 
   function renderSignals(analysis) {
+    latestAnalysis = analysis;
     const container = $("signals-container");
+    const toolbar = $("signals-toolbar");
+    const allocBreakdown = $("alloc-breakdown");
     container.replaceChildren();
 
     if (!analysis) {
+      if (toolbar) toolbar.hidden = true;
       const p = document.createElement("p");
       p.className = "muted";
       p.textContent = "Nenhuma análise executada ainda. Clique em Executar Radar.";
@@ -83,6 +112,7 @@
     )}`;
 
     if (!analysis.operaveis || analysis.operaveis.length === 0) {
+      if (toolbar) toolbar.hidden = true;
       const box = document.createElement("div");
       box.className = "empty-state";
       const strong = document.createElement("strong");
@@ -90,6 +120,40 @@
       const span = document.createElement("span");
       span.textContent =
         "Nenhum ativo operável no ProfitChart superou os filtros de amostra, liquidez líquida e FDR.";
+      box.append(strong, span);
+      container.appendChild(box);
+      return;
+    }
+
+    if (toolbar) {
+      toolbar.hidden = false;
+      const expBr = analysis.operaveis
+        .filter((s) => s.asset_class === "br_equity")
+        .reduce((acc, s) => acc + (s.suggested_weight || 0), 0);
+      const expBdr = analysis.operaveis
+        .filter((s) => s.asset_class === "br_bdr")
+        .reduce((acc, s) => acc + (s.suggested_weight || 0), 0);
+      const expOther = analysis.operaveis
+        .filter((s) => s.asset_class !== "br_equity" && s.asset_class !== "br_bdr")
+        .reduce((acc, s) => acc + (s.suggested_weight || 0), 0);
+      if (allocBreakdown) {
+        allocBreakdown.textContent =
+          `Ações BR ${fmtPct(expBr, 0)} • BDRs ${fmtPct(expBdr, 0)} • ` +
+          `ETFs/Juros ${fmtPct(expOther, 0)} • Caixa ${fmtPct(analysis.cash_weight, 0)}`;
+      }
+    }
+
+    const filtered = analysis.operaveis.filter((s) =>
+      matchesClassFilter(s.asset_class, activeClassFilter)
+    );
+
+    if (filtered.length === 0) {
+      const box = document.createElement("div");
+      box.className = "empty-state";
+      const strong = document.createElement("strong");
+      strong.textContent = "Nenhum ativo operável nesta classe na quinzena atual.";
+      const span = document.createElement("span");
+      span.textContent = "Selecione 'Todos' ou outro bloco para visualizar os sinais validados.";
       box.append(strong, span);
       container.appendChild(box);
       return;
@@ -112,6 +176,7 @@
       { label: "Med 10d", num: true },
       { label: "Assim.", num: true },
       { label: "q-FDR", num: true },
+      { label: "FX 60d", num: true },
       { label: "Regime", num: false },
     ];
     cols.forEach((c) => {
@@ -123,7 +188,7 @@
     thead.appendChild(headRow);
 
     const tbody = document.createElement("tbody");
-    analysis.operaveis.forEach((s) => {
+    filtered.forEach((s) => {
       const tr = document.createElement("tr");
 
       const tdTicker = document.createElement("td");
@@ -131,6 +196,13 @@
       const b = document.createElement("strong");
       b.textContent = s.ticker_profit;
       tdTicker.appendChild(b);
+      if (s.asset_class) {
+        const pill = document.createElement("span");
+        pill.className =
+          s.asset_class === "br_bdr" ? "class-pill class-pill-bdr" : "class-pill";
+        pill.textContent = CLASS_LABELS[s.asset_class] || s.asset_class;
+        tdTicker.appendChild(pill);
+      }
 
       const tdDir = document.createElement("td");
       const tag = document.createElement("span");
@@ -169,10 +241,14 @@
       tdQ.textContent =
         s.q_value !== null && s.q_value !== undefined ? s.q_value.toFixed(3) : "—";
 
+      const tdFx = document.createElement("td");
+      tdFx.className = "num mono";
+      tdFx.textContent = fmtSignedNum(s.fx_corr_60d, 2);
+
       const tdReg = document.createElement("td");
       tdReg.textContent = s.regime_pt;
 
-      tr.append(tdTicker, tdDir, tdSrc, tdPx, tdW, tdInv, tdMed, tdAsym, tdQ, tdReg);
+      tr.append(tdTicker, tdDir, tdSrc, tdPx, tdW, tdInv, tdMed, tdAsym, tdQ, tdFx, tdReg);
       tbody.appendChild(tr);
     });
 
@@ -274,13 +350,15 @@
       renderReports(repData.reports || []);
       renderManualCsvs(data.manual_csvs || []);
 
+      const u = data.universe || {};
+      const bdrInfo = u.br_bdr ? ` (${u.br_equity || 0} Ações BR • ${u.br_bdr} BDRs)` : "";
       if (data.fetch && data.fetch.updated_at) {
         const s = data.fetch.summary || {};
-        $("fetch-meta").textContent = `Última coleta: ${data.fetch.updated_at} (${s.ok || 0}/${
-          s.total || 0
-        } OK)`;
+        $("fetch-meta").textContent =
+          `Universo: ${u.tradable || 0} ProfitChart${bdrInfo} • ` +
+          `Última coleta: ${data.fetch.updated_at} (${s.ok || 0}/${s.total || 0} OK)`;
       } else {
-        $("fetch-meta").textContent = `${data.universe.tradable} ProfitChart • ${data.universe.macro} Macro`;
+        $("fetch-meta").textContent = `${u.tradable || 0} ProfitChart${bdrInfo} • ${u.macro || 0} Macro`;
       }
 
       const btBar = $("backtest-bar");
@@ -392,6 +470,18 @@
   }
 
   // Event bindings
+  classFilterButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeClassFilter = btn.dataset.classFilter || "all";
+      classFilterButtons.forEach((b) => {
+        const isActive = b === btn;
+        b.classList.toggle("active", isActive);
+        b.setAttribute("aria-selected", isActive ? "true" : "false");
+      });
+      if (latestAnalysis) renderSignals(latestAnalysis);
+    });
+  });
+
   actionButtons.forEach((btn) => {
     btn.addEventListener("click", () => triggerAction(btn.dataset.action));
   });

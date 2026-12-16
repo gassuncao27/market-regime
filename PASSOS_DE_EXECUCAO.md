@@ -16,7 +16,7 @@
 ### Fase 2 — Expansão para os 20 Principais BDRs Líquidos (B3 / ProfitChart)
 - [x] **Passo 2.1:** Universo dos 20 BDRs Líquidos (`br_bdr`), Custos e Validação Empírica de Dados
 - [x] **Passo 2.2:** Controle de Concentração por Classe, Diagnóstico Cambial (`fx_corr_60d`) e Backtest Walk-Forward
-- [ ] **Passo 2.3:** Relatório Quinzenal e Mini UI Segmentados (Brasil vs. BDRs) + Validação Ponta a Ponta. Relatório gerado na interface também.
+- [x] **Passo 2.3:** Relatório Quinzenal e Mini UI Segmentados (Brasil vs. BDRs) + Validação Ponta a Ponta. Relatório gerado na interface também.
 
 ---
 
@@ -256,7 +256,7 @@ Proteger a carteira contra concentração excessiva em um único bloco (ex.: só
 
 ### Passo 2.3 — Relatório Quinzenal e Mini UI Segmentados (Brasil vs. BDRs) + Validação Ponta a Ponta
 
-**Status:** `[ ] Pendente`
+**Status:** `[x] Concluído`
 
 #### Objetivo
 Integrar o bloco de BDRs com total clareza editorial no relatório quinzenal (Markdown + PDF WeasyPrint) e na mini interface (`radar ui`), mantendo zero ruído visual e fechando a documentação atualizada.
@@ -273,11 +273,11 @@ Integrar o bloco de BDRs com total clareza editorial no relatório quinzenal (Ma
 3. **Validação End-to-End:** rodar `radar run` completo e confirmar geração limpa de `reports/YYYY-MM-DD/radar_YYYY-MM-DD.{md,pdf}` com os 46 ativos e abertura funcional dentro do visualizador interno da UI.
 
 #### Critérios de Aceitação (Definition of Done)
-- [ ] `pytest` completo (toda a suíte) passa 100%.
-- [ ] `ruff check src tests` passa sem erros.
-- [ ] `radar run` executa de ponta a ponta com os 46 ativos, gerando `.md` e `.pdf` válidos contendo o bloco **BDRs Líquidos (EUA na B3)** e correlação cambial `FX 60d`.
-- [ ] `radar ui` exibe filtro por classe nos sinais, curva de backtest atualizada e visualizador interno do novo relatório.
-- [ ] `README.md` atualizado refletindo o universo expandido (Ações BR + 12 BDRs + Futuros/ETFs + Macro).
+- [x] `pytest` completo (toda a suíte) passa 100%.
+- [x] `ruff check src tests` passa sem erros.
+- [x] `radar run` / `radar report` executa de ponta a ponta com os 54 ativos (47 ProfitChart + 7 macro), gerando `.md` e `.pdf` válidos contendo o bloco **BDRs Líquidos (EUA na B3)** e correlação cambial `FX 60d`.
+- [x] `radar ui` exibe filtro por classe nos sinais (`Todos | Ações BR | BDRs | Futuros/ETFs`), badges de classe, `FX 60d`, curva de backtest atualizada e geração/visualização interna do novo relatório.
+- [x] `README.md` atualizado refletindo o universo expandido (12 Ações BR + 20 BDRs + 15 Futuros/ETFs/Juros + 7 Macro).
 
 ---
 
@@ -297,3 +297,4 @@ Integrar o bloco de BDRs com total clareza editorial no relatório quinzenal (Ma
 | 2026-12-14 | F2-Plan | Concluído | Adição da **Fase 2** (expansão para os 12 principais BDRs líquidos na B3/ProfitChart, teto por classe, correlação cambial causal `fx_corr_60d` e segmentação no relatório/UI) em `PLANO_DO_PROJETO.md` e em 3 passos (`2.1`, `2.2`, `2.3`) no `PASSOS_DE_EXECUCAO.md`. | N/A |
 | 2026-12-16 | 2.1 | Concluído | Integração da API paga **Dados de Mercado** (`dadosdemercado.py`, CDI diário oficial `/macro/cdi-daily`, correção de `/data/` no `.gitignore`) + cadastro da classe `br_bdr` (`costs_bps.br_bdr=20`, `max_class_exposure=0.50`) com os **20 BDRs mais líquidos da B3** (universo total: 54 ativos = 47 ProfitChart + 7 macro). Auditoria empírica detectou splits/paridades não ajustados em 10 BDRs no Dados de Mercado (`NFLX34`, `AVGO34`, `AMZO34`, etc.) -> implementada guarda automática de integridade (`|ret|>75%`) em `fetcher.py` com fallback automático para `yfinance` ajustado. Todos os 20 BDRs validados com `>=833` pregões e `0 ERROR`. | `pytest` (42 passed), `ruff check` (0 erros), `radar fetch` (54 ativos, `0 ERROR`) |
 | 2026-12-16 | 2.2 | Concluído | Controle de concentração por classe (`max_class_exposure=0.50` aplicado antes do teto global em `asymmetry.py` e `walkforward.py`), `exposure_by_class` no `MacroSummary` e diagnóstico cambial estritamente causal `fx_corr_60d` (`compute_causal_fx_corr` com log-retornos de 5 pregões contra `WDOFUT`, imune ao fechamento assíncrono UTC vs. B3: `IMAB11 -0.72`, `BOVA11 -0.67`, `BERK34 +0.61`, `IVVB11 +0.54`). **Comparativo Walk-Forward OOS (2017–2026, CDI oficial):** **Long-Only** Fase 1 (27 ativos: CAGR `+18.29%`, Vol `15.09%`, Sharpe `0.60`, Max DD `-19.17%`, Calmar `0.95`) → **Fase 2 (47 ativos c/ 20 BDRs: CAGR `+18.41%`, Vol `14.41%`, Sharpe `0.62`, Max DD `-14.95%`, Calmar `1.23`, 490 trades)**; **Hedge 100% BOVA11** Fase 1 (CAGR `+12.96%`, Vol `9.91%`, Sharpe `0.38`, Max DD `-10.04%`) → Fase 2 (CAGR `+13.57%`, Vol `13.73%`, Sharpe `0.34`, Max DD `-26.81%`, evidenciando descasamento de beta BRL vs. USD ao fazer hedge exclusivo em BOVA11 contra carteira com BDRs). | `pytest` (44 passed, inclui zero look-ahead `fx_corr_60d` e cap por classe), `ruff check` (0 erros), `radar analyze` (54 ativos, 15 `OPERAVEL`), `radar backtest --sensitivity` (`long_only` + `hedge_bova11`) |
+| 2026-12-16 | 2.3 | Concluído | **Fase 2 finalizada!** Relatório editorial segmentado (`generator.py`, `report.md.j2`, `report.html.j2`, `report.css`) com bloco dedicado **BDRs Líquidos (EUA na B3)**, quebra de alocação por bloco (Brasil/BDRs/ETFs-Juros/Caixa), tags de classe, coluna causal `FX 60d` e auditoria atualizada (`Teto classe 50%`, `BDRs 20.0 bps`). Mini interface `radar ui` (`server.py`, `index.html`, `styles.css`, `app.js?v=4`) atualizada com exposição de `asset_class`/`fx_corr_60d`/`universe.br_bdr`, filtro segmentado (`Todos \| Ações BR \| BDRs \| Futuros/ETFs`), barra de alocação por bloco, badges de classe, coluna `FX 60d` e geração/visualização interna do novo relatório (PDF e Markdown). `README.md`, `test_reporting.py` e `test_ui.py` atualizados. | `pytest` (44 passed), `ruff check` (0 erros), `radar report` (`radar_2026-12-16.md` + `.pdf` 138.8 KB c/ 54 ativos) + validação ponta a ponta da API `radar ui` |

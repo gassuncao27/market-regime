@@ -47,9 +47,16 @@
     </tr>
   </table>
 
+  <div class="alloc-strip">
+    <span class="alloc-strip-label">Alocação por Bloco (Teto {{ settings.risk.max_class_exposure | pct(0) }}/classe):</span>
+    {% for blk in allocation_blocks %}
+      <span class="alloc-item">{{ blk.label }} <strong class="mono">{{ blk.weight | pct }}</strong></span>
+    {% endfor %}
+  </div>
+
   <h2>1. Assimetrias Operáveis — ProfitChart</h2>
   {% if operaveis %}
-  <table class="data-table">
+  <table class="data-table compact-table">
     <thead>
       <tr>
         <th>ProfitChart</th>
@@ -57,19 +64,20 @@
         <th class="center">Fonte</th>
         <th class="num">Último</th>
         <th class="num">Peso</th>
-        <th class="num">Invalidação</th>
+        <th class="num">Inval.</th>
         <th class="num">N</th>
         <th class="num">Med 10d</th>
-        <th class="num">P10 / P90</th>
+        <th class="num">P10/P90</th>
         <th class="num">Assim.</th>
         <th class="num">q-FDR</th>
+        <th class="num">FX 60d</th>
         <th>Regime Atual</th>
       </tr>
     </thead>
     <tbody>
       {% for s in operaveis %}
       <tr>
-        <td class="mono"><strong>{{ s.ticker_profit }}</strong></td>
+        <td class="mono"><strong>{{ s.ticker_profit }}</strong> <span class="class-tag class-{{ s.asset_class }}">{{ s.asset_class | class_short }}</span></td>
         <td class="center mono {% if s.direction == 'LONG' %}dir-long{% else %}dir-short{% endif %}">{{ s.direction }}</td>
         <td class="center">{{ s.data_source }}</td>
         <td class="num">{{ s.last_close | price(s.currency) }}</td>
@@ -77,9 +85,10 @@
         <td class="num">{{ s.invalidation_price | price(s.currency) }}</td>
         <td class="num">{{ s.horizon_10d.n_samples }}</td>
         <td class="num">{{ s.horizon_10d.net_median | signed_pct }}</td>
-        <td class="num">{{ s.horizon_10d.p10 | signed_pct(0) }} / {{ s.horizon_10d.p90 | signed_pct(0) }}</td>
+        <td class="num">{{ s.horizon_10d.p10 | signed_pct(0) }}/{{ s.horizon_10d.p90 | signed_pct(0) }}</td>
         <td class="num">{{ s.horizon_10d.asymmetry_ratio | num }}x</td>
         <td class="num">{{ s.q_value | num(3) }}</td>
+        <td class="num">{{ s.fx_corr_60d | signed_num }}</td>
         <td>{{ s.regime_pt }}</td>
       </tr>
       {% endfor %}
@@ -172,6 +181,7 @@
       <div class="card-head">
         <div>
           <span class="card-ticker mono">{{ s.ticker_profit }}</span>
+          <span class="class-tag class-{{ s.asset_class }}">{{ s.asset_class | class_short }}</span>
           <span class="card-name">{{ s.name }} • {{ s.data_source }} ({{ s.ticker_data }})</span>
         </div>
         <div>
@@ -185,9 +195,10 @@
       <table class="card-grid">
         <tr>
           <td style="width:34%;">
-            <div class="card-label">Regime &amp; Estresse</div>
+            <div class="card-label">Regime, Estresse &amp; Câmbio</div>
             <div><strong>{{ s.regime_pt }}</strong></div>
             <div class="mono">P(Estresse): {{ s.stress_prob | pct }} • Vol20: {{ s.vol_20d | pct }} ({{ s.vol_pct | pct(0) }})</div>
+            <div class="mono" style="color:#57534e;">FX 60d (vs. USD/BRL): {{ s.fx_corr_60d | signed_num }}</div>
           </td>
           <td style="width:36%;">
             <div class="card-label">Evidência Estatística (10d / 20d)</div>
@@ -227,7 +238,7 @@
   <h2>4. Painel Completo do Universo</h2>
   {% for grp in universe_groups %}
     <h3>{{ grp.title }}</h3>
-    <table class="data-table">
+    <table class="data-table compact-table">
       <thead>
         <tr>
           <th>ProfitChart</th>
@@ -239,6 +250,7 @@
           <th class="num">ER 60</th>
           <th class="num">VR 60</th>
           <th class="num">Z-Rob</th>
+          <th class="num">FX 60d</th>
           <th class="num">P(Est.)</th>
           <th>Regime</th>
         </tr>
@@ -255,6 +267,7 @@
           <td class="num">{{ s.er_60 | num }}</td>
           <td class="num">{{ s.vr_60 | num }}</td>
           <td class="num">{{ s.z_robust | num }}</td>
+          <td class="num">{{ s.fx_corr_60d | signed_num }}</td>
           <td class="num">{{ s.stress_prob | pct(0) }}</td>
           <td>{{ s.regime_pt }}</td>
         </tr>
@@ -278,8 +291,10 @@
       <strong>Risco &amp; Custos (bps round-trip):</strong>
       Vol alvo <span class="mono">{{ settings.risk.target_annual_vol | pct }}</span>,
       Peso máx <span class="mono">{{ settings.risk.max_position_weight | pct }}</span>,
+      Teto classe <span class="mono">{{ settings.risk.max_class_exposure | pct(0) }}</span>,
       Teto portfólio <span class="mono">{{ settings.risk.max_portfolio_exposure | pct }}</span> &nbsp;|&nbsp;
-      Ações <span class="mono">{{ settings.costs_bps.br_equity }}</span>,
+      Ações BR <span class="mono">{{ settings.costs_bps.br_equity }}</span>,
+      BDRs <span class="mono">{{ settings.costs_bps.br_bdr }}</span>,
       ETFs <span class="mono">{{ settings.costs_bps.br_etf }}</span>,
       Juros <span class="mono">{{ settings.costs_bps.br_rates }}</span>,
       Futuros <span class="mono">{{ settings.costs_bps.br_future }}</span>,

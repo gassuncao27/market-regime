@@ -234,6 +234,7 @@ def create_app(
                     {
                         "ticker_profit": s.ticker_profit,
                         "name": s.name,
+                        "asset_class": s.asset_class,
                         "direction": s.direction,
                         "data_source": s.data_source,
                         "last_close": s.last_close,
@@ -244,6 +245,7 @@ def create_app(
                         "net_median_10d": s.horizon_10d.net_median if s.horizon_10d else None,
                         "asymmetry_ratio": s.horizon_10d.asymmetry_ratio if s.horizon_10d else None,
                         "q_value": s.q_value,
+                        "fx_corr_60d": s.fx_corr_60d,
                         "regime_pt": s.regime_pt,
                     }
                     for s in snap.signals
@@ -267,6 +269,8 @@ def create_app(
             "universe": {
                 "total": len(universe.assets),
                 "tradable": len(universe.tradable_assets()),
+                "br_equity": sum(1 for a in universe.assets if a.asset_class == "br_equity"),
+                "br_bdr": sum(1 for a in universe.assets if a.asset_class == "br_bdr"),
                 "macro": len(universe.macro_assets()),
             },
             "manual_csvs": _list_manual_csvs(manual_dir),

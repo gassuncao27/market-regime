@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Radar de Regimes de Mercado</title>
-  <link rel="stylesheet" href="/static/styles.css?v=3">
+  <link rel="stylesheet" href="/static/styles.css?v=4">
 </head>
 <body>
   <div class="shell">
@@ -68,6 +68,16 @@
           <div class="kpi">
             <span class="kpi-label">Alocação / Caixa</span>
             <strong id="kpi-alloc" class="kpi-value mono">—</strong>
+          </div>
+        </div>
+
+        <div id="signals-toolbar" class="signals-toolbar" hidden>
+          <span id="alloc-breakdown" class="alloc-breakdown mono"></span>
+          <div id="class-filter-group" class="seg-group" role="tablist" aria-label="Filtrar sinais por classe">
+            <button type="button" class="seg-btn active" role="tab" aria-selected="true" data-class-filter="all">Todos</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-class-filter="br_equity">Ações BR</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-class-filter="br_bdr">BDRs</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-class-filter="other">Futuros/ETFs</button>
           </div>
         </div>
 
@@ -216,6 +226,6 @@
     </footer>
   </div>
 
-  <script src="/static/app.js?v=3" defer></script>
+  <script src="/static/app.js?v=4" defer></script>
 </body>
 </html>

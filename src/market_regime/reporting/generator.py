@@ -18,12 +18,23 @@ TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 
 _CLASS_LABELS: list[tuple[str, str]] = [
     ("br_equity", "Ações Líquidas Brasil (B3)"),
+    ("br_bdr", "BDRs Líquidos (EUA na B3)"),
     ("br_future", "Futuros Financeiros B3"),
     ("br_rates", "Juros & Inflação Brasil (B3)"),
     ("br_etf", "ETFs de Índice & Macro (B3)"),
     ("commodity_future", "Futuros de Commodities (B3 / Proxies)"),
     ("macro_context", "Contexto Macro Global (Somente Leitura)"),
 ]
+
+_SHORT_CLASS_LABELS: dict[str, str] = {
+    "br_equity": "Ação BR",
+    "br_bdr": "BDR",
+    "br_future": "Futuro",
+    "br_rates": "Juros",
+    "br_etf": "ETF",
+    "commodity_future": "Commod.",
+    "macro_context": "Macro",
+}
 
 _MACRO_BENCHMARK_IDS = [
     "WINFUT",
@@ -63,6 +74,16 @@ def _fmt_num(val: float | None, decimals: int = 2) -> str:
     return f"{val:.{decimals}f}"
 
 
+def _fmt_signed_num(val: float | None, decimals: int = 2) -> str:
+    if val is None:
+        return "—"
+    return f"{val:+.{decimals}f}"
+
+
+def _fmt_class_short(asset_class: str) -> str:
+    return _SHORT_CLASS_LABELS.get(asset_class, asset_class)
+
+
 def _fmt_price(val: float | None, currency: str = "BRL") -> str:
     if val is None:
         return "—"
@@ -84,6 +105,8 @@ def _make_jinja_env(autoescape_html: bool) -> Environment:
     env.filters["pct"] = _fmt_pct
     env.filters["signed_pct"] = _fmt_signed_pct
     env.filters["num"] = _fmt_num
+    env.filters["signed_num"] = _fmt_signed_num
+    env.filters["class_short"] = _fmt_class_short
     env.filters["price"] = _fmt_price
     return env
 
@@ -167,6 +190,21 @@ def build_report_context(
     total_weight = sum(s.suggested_weight for s in operaveis)
     cash_weight = max(0.0, 1.0 - total_weight)
 
+    exp_br_equity = sum(s.suggested_weight for s in operaveis if s.asset_class == "br_equity")
+    exp_br_bdr = sum(s.suggested_weight for s in operaveis if s.asset_class == "br_bdr")
+    exp_other = sum(
+        s.suggested_weight for s in operaveis if s.asset_class not in ("br_equity", "br_bdr")
+    )
+    allocation_blocks = [
+        {"key": "br_equity", "label": "Ações Brasil", "weight": exp_br_equity},
+        {"key": "br_bdr", "label": "BDRs EUA", "weight": exp_br_bdr},
+        {"key": "other", "label": "ETFs / Juros / Futuros", "weight": exp_other},
+        {"key": "cash", "label": "Caixa / CDI", "weight": cash_weight},
+    ]
+
+    bdr_count = len(by_class.get("br_bdr", []))
+    br_equity_count = len(by_class.get("br_equity", []))
+
     return {
         "snapshot": snapshot,
         "macro": snapshot.macro,
@@ -179,6 +217,9 @@ def build_report_context(
         "macro_highlights": macro_highlights,
         "total_weight": total_weight,
         "cash_weight": cash_weight,
+        "allocation_blocks": allocation_blocks,
+        "bdr_count": bdr_count,
+        "br_equity_count": br_equity_count,
         "fetch_warnings": fetch_warnings or [],
         "css_inline": (TEMPLATES_DIR / "report.css").read_text(encoding="utf-8"),
     }

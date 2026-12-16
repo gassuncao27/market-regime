@@ -345,6 +345,55 @@ button:disabled {
   font-weight: 650;
 }
 
+/* Signals Toolbar & Class Badges */
+.signals-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.alloc-breakdown {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.class-pill {
+  display: inline-block;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-left: 6px;
+  vertical-align: middle;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--ink-secondary);
+}
+
+.class-pill-bdr {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+:root[data-theme="dark"] .class-pill-bdr {
+  border-color: #1e3a8a;
+  background: #172554;
+  color: #93c5fd;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .class-pill-bdr {
+    border-color: #1e3a8a;
+    background: #172554;
+    color: #93c5fd;
+  }
+}
+
 /* Signals Table */
 .signals-table-wrap {
   overflow-x: auto;

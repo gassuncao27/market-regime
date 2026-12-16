@@ -58,6 +58,8 @@ def main(
 def _format_source_label(result: FetchResult) -> str:
     if result.source == "profitchart_csv":
         return "ProfitCSV"
+    if result.source == "dadosdemercado":
+        return "DadosMkt"
     if result.source == "yfinance_proxy":
         return "Proxy"
     return "Direta"

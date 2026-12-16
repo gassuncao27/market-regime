@@ -13,6 +13,7 @@ from scipy import stats
 
 from market_regime import __version__
 from market_regime.config import AssetConfig, Settings, UniverseConfig, config_hash
+from market_regime.data.dadosdemercado import load_dadosdemercado_credentials
 from market_regime.models.regime import compute_asset_features, format_regime_pt
 
 SignalStatus = Literal["OPERAVEL", "MONITORAR", "NEUTRO", "MACRO"]
@@ -643,7 +644,11 @@ def build_macro_summary(signals: list[AssetSignal]) -> MacroSummary:
     )
 
 
-def _detect_data_source(asset: AssetConfig, manual_dir: Path) -> str:
+def _detect_data_source(
+    asset: AssetConfig,
+    manual_dir: Path,
+    base_dir: Path | None = None,
+) -> str:
     candidates = [
         manual_dir / f"{asset.ticker_profit}.csv",
         manual_dir / f"{asset.ticker_profit.lower()}.csv",
@@ -652,6 +657,12 @@ def _detect_data_source(asset: AssetConfig, manual_dir: Path) -> str:
     ]
     if any(p.is_file() for p in candidates):
         return "ProfitCSV"
+    if (
+        not asset.is_proxy
+        and asset.ticker_data.upper().endswith(".SA")
+        and load_dadosdemercado_credentials(base_dir) is not None
+    ):
+        return "DadosMkt"
     return "Proxy" if asset.is_proxy else "Direta"
 
 
@@ -697,7 +708,7 @@ def analyze_universe(
             if save_features:
                 feats.to_parquet(processed_dir / f"{asset.id}_features.parquet", engine="pyarrow")
 
-            src_label = _detect_data_source(asset, manual_dir)
+            src_label = _detect_data_source(asset, manual_dir, base_dir=base_dir)
             sig = evaluate_asset_asymmetry(asset, feats, settings=settings, data_source=src_label)
             signals.append(sig)
         except Exception as exc:  # noqa: BLE001

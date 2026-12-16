@@ -20,9 +20,9 @@ secrets/
 .secrets/
 
 # --- Dados Locais, Cache, CSVs do ProfitChart e Relatórios Gerados ---
-data/
-reports/
-logs/
+/data/
+/reports/
+/logs/
 *.parquet
 *.feather
 *.h5

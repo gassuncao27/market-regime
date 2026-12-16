@@ -18,6 +18,10 @@ from market_regime.config import (
     config_hash,
     load_config,
 )
+from market_regime.data.dadosdemercado import (
+    load_dadosdemercado_credentials,
+    quotes_payload_to_ohlcv,
+)
 from market_regime.data.fetcher import fetch_asset, fetch_universe, parse_profitchart_csv
 from market_regime.data.validator import OHLCV_COLUMNS, normalize_ohlcv, validate_ohlcv
 
@@ -295,3 +299,48 @@ def test_cli_fetch_help() -> None:
     assert res.exit_code == 0
     assert "--force" in res.output
     assert "--ticker" in res.output
+
+
+def test_dadosdemercado_credentials_and_ohlc_adjustment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ENDPOINT", raising=False)
+    monkeypatch.delenv("TOKEN", raising=False)
+    assert load_dadosdemercado_credentials(tmp_path) is None
+
+    (tmp_path / ".env").write_text(
+        'ENDPOINT="https://api.dadosdemercado.com.br/v1/"\nTOKEN=fake_test_token_123\n',
+        encoding="utf-8",
+    )
+    creds = load_dadosdemercado_credentials(tmp_path)
+    assert creds == ("https://api.dadosdemercado.com.br/v1", "fake_test_token_123")
+
+    # Valida conversão max/min -> high/low e ajuste contínuo de OHLC por adj_close / close
+    rows = [
+        {
+            "date": "2020-01-02",
+            "open": 30.0,
+            "max": 32.0,
+            "min": 28.0,
+            "close": 30.0,
+            "adj_close": 15.0,  # fator 0.5
+            "volume": 10_000_000,
+        },
+        {
+            "date": "2020-01-03",
+            "open": 31.0,
+            "max": 33.0,
+            "min": 29.0,
+            "close": 32.0,
+            "adj_close": 16.0,  # fator 0.5
+            "volume": 12_000_000,
+        },
+    ]
+    df = quotes_payload_to_ohlcv(rows)
+    assert list(df.columns) == OHLCV_COLUMNS
+    assert len(df) == 2
+    assert df.iloc[0]["open"] == pytest.approx(15.0)
+    assert df.iloc[0]["high"] == pytest.approx(16.0)
+    assert df.iloc[0]["low"] == pytest.approx(14.0)
+    assert df.iloc[0]["close"] == pytest.approx(15.0)
+    assert df.iloc[0]["adj_close"] == pytest.approx(15.0)

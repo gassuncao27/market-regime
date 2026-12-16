@@ -117,11 +117,12 @@ def execute_fetch(
     if results:
         status_path = settings.resolve_path("outputs_dir", base_dir) / "fetch_status.json"
         save_fetch_status(results, status_path, config_hash(settings, universe))
-    # Atualiza cache oficial do CDI BCB (degradação graciosa se indisponível)
+    # Atualiza cache oficial do CDI (Dados de Mercado primário -> BCB SGS secundário)
     fetch_and_cache_cdi(
         raw_dir=settings.resolve_path("raw_dir", base_dir),
         start_date=settings.data.start_date,
         force=force,
+        base_dir=base_dir,
     )
     return results
 

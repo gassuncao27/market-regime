@@ -220,34 +220,40 @@ Qualquer agente que atuar neste projeto **DEVE** seguir estas regras sem exceç�
 
 ---
 
-## 8. Fase 2 — Expansão para BDRs Líquidos na B3 (ProfitChart)
+## 8. Fase 2 — Expansão para 20 BDRs Líquidos na B3 (ProfitChart)
 
-Com a **Fase 1 concluída** (34 ativos — 12 ações BR, futuros/ETFs B3, contexto macro, backtest *walk-forward* com CDI no caixa, relatório PDF/Markdown e mini interface `radar ui` com visualizador interno e curva de capital), a **Fase 2** expande o universo operável para incluir os **12 principais BDRs líquidos da B3**, espelhando exatamente a mesma quantidade de empresas individuais do bloco brasileiro (`12 Ações BR` + `12 BDRs` = 24 empresas individuais, além de futuros, juros e ETFs).
+Com a **Fase 1 concluída** (34 ativos + integração da API **Dados de Mercado** para ativos B3 e CDI diário oficial, backtest *walk-forward* `Long-Only` e `Hedge 100% BOVA11 / Portable Alpha`, relatório PDF/Markdown e mini interface `radar ui`), a **Fase 2** expande o universo operável para incluir os **20 BDRs mais líquidos da B3** (selecionados empiricamente por volume financeiro diário na B3 via Dados de Mercado + histórico mínimo de 3 anos).
 
 ### 8.1 Tese e Diversificação Real no ProfitChart
 - Permite capturar regimes e assimetrias estatísticas nas maiores empresas globais **diretamente no ProfitChart (em BRL, sem conta no exterior)**, descorrelacionando o portfólio do risco puramente doméstico Brasil.
-- O universo total passa de **34** para **46 ativos** (**39 `tradable`** + **7 `macro_context`**).
+- O universo total passa de **34** para **54 ativos** (**47 `tradable`** + **7 `macro_context`**).
 
-### 8.2 Universo de 12 BDRs Líquidos (`asset_class: br_bdr`, `role: tradable`)
+### 8.2 Universo de 20 BDRs Líquidos (`asset_class: br_bdr`, `role: tradable`)
 
-Selecionados por liquidez na B3 e equilíbrio setorial (Big Tech, Semicondutores, E-commerce/LatAm, Mídia, Finanças/Holding e Consumo Defensivo):
-
-| Código ProfitChart | Série de Dados (`ticker_data`) | Empresa | Setor / Papel no Portfólio |
+| Código ProfitChart | Série (`ticker_data`) | Empresa | Setor / Papel |
 | :--- | :--- | :--- | :--- |
-| `AAPL34` | `AAPL34.SA` | Apple Inc. | Big Tech / Hardware & Serviços |
-| `MSFT34` | `MSFT34.SA` | Microsoft Corp. | Big Tech / Cloud & Software |
-| `GOGL34` | `GOGL34.SA` | Alphabet Inc. (Google) | Big Tech / Busca, Cloud & IA |
-| `AMZO34` | `AMZO34.SA` | Amazon.com Inc. | Big Tech / Cloud & E-commerce |
-| `M1TA34` | `M1TA34.SA` | Meta Platforms Inc. | Big Tech / Publicidade Digital |
-| `NVDC34` | `NVDC34.SA` | NVIDIA Corp. | Semicondutores & Infraestrutura IA |
-| `TSLA34` | `TSLA34.SA` | Tesla Inc. | Veículos Elétricos / Alta Beta |
-| `NFLX34` | `NFLX34.SA` | Netflix Inc. | Mídia & Streaming |
-| `MELI34` | `MELI34.SA` | MercadoLibre Inc. | E-commerce & Fintech LatAm |
+| `NVDC34` | `NVDC34.SA` | NVIDIA Corp | Semicondutores & IA |
+| `AAPL34` | `AAPL34.SA` | Apple Inc | Big Tech / Hardware & Serviços |
+| `MSFT34` | `MSFT34.SA` | Microsoft Corp | Big Tech / Cloud & Software |
+| `GOGL34` | `GOGL34.SA` | Alphabet (Google) | Big Tech / Busca, Cloud & IA |
+| `AMZO34` | `AMZO34.SA` | Amazon.com | Big Tech / Cloud & E-commerce |
+| `M1TA34` | `M1TA34.SA` | Meta Platforms | Big Tech / Publicidade Digital |
+| `TSLA34` | `TSLA34.SA` | Tesla Inc | Veículos Elétricos / Alta Beta |
+| `NFLX34` | `NFLX34.SA` | Netflix Inc | Mídia & Streaming |
+| `ORCL34` | `ORCL34.SA` | Oracle Corp | Cloud & Banco de Dados |
+| `TSMC34` | `TSMC34.SA` | Taiwan Semiconductor | Foundry / Semicondutores |
+| `A1MD34` | `A1MD34.SA` | AMD Inc | Semicondutores |
+| `AVGO34` | `AVGO34.SA` | Broadcom Inc | Semicondutores & Infraestrutura |
+| `MUTC34` | `MUTC34.SA` | Micron Technology | Memória & Semicondutores |
+| `ITLC34` | `ITLC34.SA` | Intel Corp | Semicondutores |
+| `MELI34` | `MELI34.SA` | MercadoLibre | E-commerce & Fintech LatAm |
+| `ROXO34` | `ROXO34.SA` | Nu Holdings (Nubank) | Fintech / Bancos Digitais LatAm |
+| `XPBR31` | `XPBR31.SA` | XP Inc | Serviços Financeiros BR/Global |
 | `BERK34` | `BERK34.SA` | Berkshire Hathaway | Holding Diversificada / Valor |
-| `JPMC34` | `JPMC34.SA` | JPMorgan Chase & Co. | Bancos & Ciclo de Juros EUA |
-| `COCA34` | `COCA34.SA` | The Coca-Cola Co. | Consumo Básico / Defensivo |
+| `JPMC34` | `JPMC34.SA` | JPMorgan Chase | Bancos & Juros EUA |
+| `LILY34` | `LILY34.SA` | Eli Lilly & Co | Saúde & Farmacêutica |
 
-> **Regra Empírica de Qualidade:** Caso algum ticker `.SA` de BDR apresente histórico curto (`< 756 pregões`), splits corrompidos ou janelas congeladas no Yahoo Finance durante a validação do Passo 2.1, o ativo deve ser documentado e substituído por outro BDR líquido equivalente (ou complementado via CSV do ProfitChart em `data/manual/`).
+> **Regra Empírica de Qualidade (Guarda de Splits em BDRs):** O `fetcher.py` consulta primeiro a API **Dados de Mercado**; caso detecte desdobramento/paridade não ajustado retroativamente em `adj_close` (`|retorno| > 75%` em 1 pregão), aciona automaticamente o fallback para `yfinance` (`auto_adjust=True`), garantindo séries limpas sem artefatos de split.
 
 ### 8.3 Rigor Quantitativo Específico de BDRs
 BDRs negociados na B3 em reais carregam **dupla exposição (ativo EUA + câmbio USD/BRL)** e *spread* ligeiramente maior que blue chips locais. Para evitar armadilhas reais de alocação:

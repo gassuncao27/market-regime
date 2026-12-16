@@ -13,8 +13,8 @@
 - [x] **Passo 4:** Backtest Walk-Forward de Sanidade e Diagnóstico Quantitativo
 - [x] **Passo 5:** Relatório Quinzenal Sóbrio (Markdown + PDF/WeasyPrint), Mini Interface Minimalista (`radar ui`) e Automação CLI/Cron
 
-### Fase 2 — Expansão para os 12 Principais BDRs Líquidos (B3 / ProfitChart)
-- [ ] **Passo 2.1:** Universo dos 12 BDRs Líquidos (`br_bdr`), Custos e Validação Empírica de Dados
+### Fase 2 — Expansão para os 20 Principais BDRs Líquidos (B3 / ProfitChart)
+- [x] **Passo 2.1:** Universo dos 20 BDRs Líquidos (`br_bdr`), Custos e Validação Empírica de Dados
 - [ ] **Passo 2.2:** Controle de Concentração por Classe, Diagnóstico Cambial (`fx_corr_60d`) e Backtest Walk-Forward
 - [ ] **Passo 2.3:** Relatório Quinzenal e Mini UI Segmentados (Brasil vs. BDRs) + Validação Ponta a Ponta. Relatório gerado na interface também.
 
@@ -209,29 +209,23 @@ Construir o gerador de relatórios quinzenais (Markdown e PDF com estética edit
 
 ## Fase 2 — Expansão para BDRs Líquidos (B3 / ProfitChart)
 
-### Passo 2.1 — Universo dos 12 BDRs Líquidos (`br_bdr`), Custos e Validação Empírica de Dados
+### Passo 2.1 — Universo dos 20 BDRs Líquidos (`br_bdr`), Custos e Validação Empírica de Dados
 
-**Status:** `[ ] Pendente`
+**Status:** `[x] Concluído`
 
 #### Objetivo
-Adicionar a nova classe `br_bdr` com os **12 principais BDRs líquidos da B3/ProfitChart** (mesma quantidade das 12 ações brasileiras), custos transacionais conservadores e validação empírica real da qualidade das séries históricas no Yahoo Finance.
+Adicionar a nova classe `br_bdr` com os **20 principais BDRs líquidos da B3/ProfitChart**, custos transacionais conservadores (`20 bps`) e validação empírica real da qualidade das séries históricas (Dados de Mercado + fallback automático para `yfinance` em caso de split não ajustado).
 
 #### Entregáveis (Arquivos)
-- Atualização de `src/market_regime/config.py` (incluir `"br_bdr"` em `AssetClass`, `br_bdr: float = 20.0` em `CostsBpsConfig`, `max_class_exposure: float = 0.50` em `RiskConfig`)
-- Atualização de `config/settings.yaml` (adicionar `costs_bps.br_bdr: 20.0` e `risk.max_class_exposure: 0.50`)
-- Atualização de `config/universe.yaml` (adicionar os 12 BDRs `tradable`: `AAPL34`, `MSFT34`, `GOGL34`, `AMZO34`, `M1TA34`, `NVDC34`, `TSLA34`, `NFLX34`, `MELI34`, `BERK34`, `JPMC34`, `COCA34`)
-- Atualização de `tests/test_data.py` (validar carga da classe `br_bdr`, contagem paritária de 12 ações BR e 12 BDRs, e custo `costs_bps.for_class("br_bdr")`)
-
-#### Tarefas Técnicas
-1. Estender o schema Pydantic em `config.py` mantendo compatibilidade total com configurações existentes.
-2. Cadastrar os 12 BDRs em `config/universe.yaml` com `ticker_profit` exato da B3, `ticker_data` com sufixo `.SA`, `asset_class: br_bdr`, `role: tradable`, `currency: BRL` e `is_proxy: false`.
-3. Executar `radar fetch` real sobre os 12 BDRs e auditar individualmente cada série Parquet (histórico mínimo, gaps, preços congelados/stale e splits mal ajustados no Yahoo Finance).
-4. Caso algum dos 12 BDRs apresente falha grave de dados no Yahoo Finance (ex.: 404 ou janela congelada longa), documentar no Registro de Progresso e substituir por BDR líquido equivalente com série limpa (mantendo exatamente 12 BDRs).
+- Atualização de `src/market_regime/config.py` (`"br_bdr"` em `AssetClass`, `br_bdr: 20.0` em `CostsBpsConfig`, `max_class_exposure: 0.50` em `RiskConfig`)
+- Atualização de `config/settings.yaml` (`costs_bps.br_bdr: 20.0` e `risk.max_class_exposure: 0.50`)
+- Atualização de `config/universe.yaml` (20 BDRs `tradable` ranqueados por volume financeiro real na B3: `NVDC34`, `AAPL34`, `MSFT34`, `GOGL34`, `AMZO34`, `M1TA34`, `TSLA34`, `NFLX34`, `ORCL34`, `TSMC34`, `A1MD34`, `AVGO34`, `MUTC34`, `ITLC34`, `MELI34`, `ROXO34`, `XPBR31`, `BERK34`, `JPMC34`, `LILY34`)
+- Atualização de `src/market_regime/data/fetcher.py` (guarda automática contra splits não ajustados `|ret| > 75%` em BDRs) e `tests/test_data.py`
 
 #### Critérios de Aceitação (Definition of Done)
-- [ ] `pytest tests/test_data.py` passa 100% validando a classe `br_bdr` e os 12 ativos.
-- [ ] `ruff check src tests` passa sem erros.
-- [ ] `radar fetch` baixa e valida todos os 46 ativos (39 ProfitChart + 7 macro) com `0 ERROR` e os 12 BDRs auditados empiricamente em `data/raw/`.
+- [x] `pytest tests/test_data.py` passa 100% validando a classe `br_bdr` e os 20 ativos.
+- [x] `ruff check src tests` passa sem erros.
+- [x] `radar fetch` baixa e valida todos os 54 ativos (47 ProfitChart + 7 macro) com `0 ERROR` e os 20 BDRs auditados empiricamente em `data/raw/`.
 
 ---
 
@@ -301,3 +295,4 @@ Integrar o bloco de BDRs com total clareza editorial no relatório quinzenal (Ma
 | 2026-12-14 | 5 | Concluído | Gerador de relatórios editorial sóbrio (`reporting/generator.py` + templates `report.md.j2`, `report.html.j2`, `report.css` com auto-configuração de `DYLD_FALLBACK_LIBRARY_PATH` para WeasyPrint no macOS), pipeline unificado idempotente (`pipeline.py`), mini interface minimalista local (`ui/server.py` + HTML/CSS/JS puros com modo claro/escuro, trava contra concorrência, upload validado de CSV ProfitChart e proteção contra *path traversal*), CLI completa (`radar report`, `radar run`, `radar ui`), scripts `run_radar.sh` / `launchd` / `cron` e `README.md`. | `pytest` (37 passed), `ruff check` (0 erros), `radar run` ponta a ponta (`34/34 OK`, `radar_2026-12-14.md` e `.pdf` gerados) |
 | 2026-12-14 | 5+ | Concluído | Melhorias pós-Fase 1: remuneração de caixa ocioso em 100% CDI (`data/cdi.py` com BCB SGS 12 + fallback histórico anual BR, Sharpe em excesso sobre CDI -> CAGR `+12.86%`, Sharpe `0.32`, Max DD `-17.03%` vs BOVA11 `+10.38%` / `0.16` / `-46.93%`), modal com gráfico SVG interativo da curva de capital (`Radar` vs `BOVA11`/`IVVB11`/`CDI`) e visualizador interno de relatórios PDF/Markdown na mini UI. | `pytest` (39 passed), `ruff check` (0 erros) |
 | 2026-12-14 | F2-Plan | Concluído | Adição da **Fase 2** (expansão para os 12 principais BDRs líquidos na B3/ProfitChart, teto por classe, correlação cambial causal `fx_corr_60d` e segmentação no relatório/UI) em `PLANO_DO_PROJETO.md` e em 3 passos (`2.1`, `2.2`, `2.3`) no `PASSOS_DE_EXECUCAO.md`. | N/A |
+| 2026-12-16 | 2.1 | Concluído | Integração da API paga **Dados de Mercado** (`dadosdemercado.py`, CDI diário oficial `/macro/cdi-daily`, correção de `/data/` no `.gitignore`) + cadastro da classe `br_bdr` (`costs_bps.br_bdr=20`, `max_class_exposure=0.50`) com os **20 BDRs mais líquidos da B3** (universo total: 54 ativos = 47 ProfitChart + 7 macro). Auditoria empírica detectou splits/paridades não ajustados em 10 BDRs no Dados de Mercado (`NFLX34`, `AVGO34`, `AMZO34`, etc.) -> implementada guarda automática de integridade (`|ret|>75%`) em `fetcher.py` com fallback automático para `yfinance` ajustado. Todos os 20 BDRs validados com `>=833` pregões e `0 ERROR`. | `pytest` (42 passed), `ruff check` (0 erros), `radar fetch` (54 ativos, `0 ERROR`) |

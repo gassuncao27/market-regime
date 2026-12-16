@@ -22,7 +22,12 @@ from market_regime.data.dadosdemercado import (
     load_dadosdemercado_credentials,
     quotes_payload_to_ohlcv,
 )
-from market_regime.data.fetcher import fetch_asset, fetch_universe, parse_profitchart_csv
+from market_regime.data.fetcher import (
+    _has_unadjusted_split_artifact,
+    fetch_asset,
+    fetch_universe,
+    parse_profitchart_csv,
+)
 from market_regime.data.validator import OHLCV_COLUMNS, normalize_ohlcv, validate_ohlcv
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -77,8 +82,13 @@ def test_load_real_config_and_hash() -> None:
     settings, universe = load_config(PROJECT_ROOT / "config")
     assert len(universe.tradable_assets()) > 0
     assert len(universe.macro_assets()) > 0
+    bdrs = [a for a in universe.assets if a.asset_class == "br_bdr"]
+    assert len(bdrs) == 20
+    assert all(a.role == "tradable" and not a.is_proxy for a in bdrs)
+    assert settings.costs_bps.for_class("br_bdr") == 20.0
     assert settings.costs_bps.for_class("br_future") == 6.0
     assert settings.costs_bps.for_class("unknown") == settings.costs_bps.default
+    assert settings.risk.max_class_exposure == pytest.approx(0.50)
 
     h1 = config_hash(settings, universe)
     h2 = config_hash(settings, universe)
@@ -344,3 +354,10 @@ def test_dadosdemercado_credentials_and_ohlc_adjustment(
     assert df.iloc[0]["low"] == pytest.approx(14.0)
     assert df.iloc[0]["close"] == pytest.approx(15.0)
     assert df.iloc[0]["adj_close"] == pytest.approx(15.0)
+
+    # Valida detector de split não ajustado (>75% em 1 dia)
+    clean_df = _make_synthetic_ohlcv(n_days=80, end="2026-12-15")
+    assert _has_unadjusted_split_artifact(clean_df) is False
+    corrupt_df = clean_df.copy()
+    corrupt_df.iloc[40:, corrupt_df.columns.get_loc("adj_close")] *= 0.10
+    assert _has_unadjusted_split_artifact(corrupt_df) is True

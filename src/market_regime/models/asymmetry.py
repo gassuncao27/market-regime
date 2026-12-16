@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -644,10 +645,36 @@ def build_macro_summary(signals: list[AssetSignal]) -> MacroSummary:
     )
 
 
+def _load_fetch_source_map(outputs_dir: Path) -> dict[str, str]:
+    """Lê o mapa real de fonte por ativo a partir de `fetch_status.json`."""
+    status_path = outputs_dir / "fetch_status.json"
+    if not status_path.exists():
+        return {}
+    try:
+        payload = json.loads(status_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+    label_map = {
+        "profitchart_csv": "ProfitCSV",
+        "dadosdemercado": "DadosMkt",
+        "yfinance_proxy": "Proxy",
+        "yfinance": "Direta",
+    }
+    out: dict[str, str] = {}
+    for item in payload.get("results", []):
+        aid = item.get("asset_id")
+        src = item.get("source")
+        if aid and src in label_map:
+            out[str(aid)] = label_map[str(src)]
+    return out
+
+
 def _detect_data_source(
     asset: AssetConfig,
     manual_dir: Path,
     base_dir: Path | None = None,
+    fetch_sources: dict[str, str] | None = None,
 ) -> str:
     candidates = [
         manual_dir / f"{asset.ticker_profit}.csv",
@@ -657,6 +684,8 @@ def _detect_data_source(
     ]
     if any(p.is_file() for p in candidates):
         return "ProfitCSV"
+    if fetch_sources and asset.id in fetch_sources:
+        return fetch_sources[asset.id]
     if (
         not asset.is_proxy
         and asset.ticker_data.upper().endswith(".SA")
@@ -678,6 +707,8 @@ def analyze_universe(
     raw_dir = settings.resolve_path("raw_dir", base_dir)
     manual_dir = settings.resolve_path("manual_dir", base_dir)
     processed_dir = settings.resolve_path("processed_dir", base_dir)
+    outputs_dir = settings.resolve_path("outputs_dir", base_dir)
+    fetch_sources = _load_fetch_source_map(outputs_dir)
 
     if save_features:
         processed_dir.mkdir(parents=True, exist_ok=True)
@@ -708,7 +739,9 @@ def analyze_universe(
             if save_features:
                 feats.to_parquet(processed_dir / f"{asset.id}_features.parquet", engine="pyarrow")
 
-            src_label = _detect_data_source(asset, manual_dir, base_dir=base_dir)
+            src_label = _detect_data_source(
+                asset, manual_dir, base_dir=base_dir, fetch_sources=fetch_sources
+            )
             sig = evaluate_asset_asymmetry(asset, feats, settings=settings, data_source=src_label)
             signals.append(sig)
         except Exception as exc:  # noqa: BLE001

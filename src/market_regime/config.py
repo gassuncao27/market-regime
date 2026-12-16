@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, model_validator
 
 AssetClass = Literal[
     "br_equity",
+    "br_bdr",
     "br_future",
     "br_rates",
     "br_etf",
@@ -98,6 +99,7 @@ class AsymmetryConfig(BaseModel):
 class RiskConfig(BaseModel):
     target_annual_vol: float = Field(default=0.10, gt=0.0, le=1.0)
     max_position_weight: float = Field(default=0.25, gt=0.0, le=1.0)
+    max_class_exposure: float = Field(default=0.50, gt=0.0, le=1.0)
     max_portfolio_exposure: float = Field(default=1.00, gt=0.0, le=3.0)
     cap_short_by_long_equities: bool = True
     invalidation_vol_multiple: float = Field(default=1.5, gt=0.0)
@@ -105,6 +107,7 @@ class RiskConfig(BaseModel):
 
 class CostsBpsConfig(BaseModel):
     br_equity: float = Field(default=15.0, ge=0.0)
+    br_bdr: float = Field(default=20.0, ge=0.0)
     br_etf: float = Field(default=10.0, ge=0.0)
     br_rates: float = Field(default=8.0, ge=0.0)
     br_future: float = Field(default=6.0, ge=0.0)

@@ -28,6 +28,15 @@ DownloaderFn = Callable[[str, str, str | None, int, float], pd.DataFrame]
 
 _OVERLAP_DAYS = 7
 _OVERLAP_RTOL = 1e-3
+_SPLIT_CORRUPTION_THRESHOLD = 0.75  # salto >75% em 1 dia em BDR indica split não ajustado
+
+
+def _has_unadjusted_split_artifact(df: pd.DataFrame) -> bool:
+    """Detecta saltos anômalos (>75% em 1 pregão) típicos de split/paridade não ajustados."""
+    if df.empty or len(df) < 2:
+        return False
+    rets = df["adj_close"].pct_change().dropna()
+    return bool((rets.abs() > _SPLIT_CORRUPTION_THRESHOLD).any())
 
 
 class FetchResult(BaseModel):
@@ -389,6 +398,22 @@ def fetch_asset(
                 )
             )
             cache_action = "full_fetch"
+
+        # Guarda de integridade para BDRs: se a série do Dados de Mercado tiver split/paridade
+        # não ajustado (>75% em 1 dia), faz fallback automático para yfinance (auto_adjust=True).
+        if (
+            use_dadosdemercado
+            and asset.asset_class == "br_bdr"
+            and _has_unadjusted_split_artifact(df)
+        ):
+            return fetch_asset(
+                asset=asset,
+                settings=settings,
+                base_dir=base_dir,
+                force=True,
+                downloader=download_yfinance,
+                reference_date=reference_date,
+            )
 
         _write_parquet_atomic(df, parquet_path)
         validation = validate_ohlcv(

@@ -120,6 +120,187 @@ assets:
     currency: BRL
     is_proxy: false
 
+  # --- Principais BDRs Líquidos na B3 (ProfitChart / Dados de Mercado) ---
+  - id: NVDC34
+    ticker_profit: NVDC34
+    ticker_data: NVDC34.SA
+    name: NVIDIA Corp (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: AAPL34
+    ticker_profit: AAPL34
+    ticker_data: AAPL34.SA
+    name: Apple Inc (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: MSFT34
+    ticker_profit: MSFT34
+    ticker_data: MSFT34.SA
+    name: Microsoft Corp (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: GOGL34
+    ticker_profit: GOGL34
+    ticker_data: GOGL34.SA
+    name: Alphabet / Google (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: AMZO34
+    ticker_profit: AMZO34
+    ticker_data: AMZO34.SA
+    name: Amazon.com Inc (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: M1TA34
+    ticker_profit: M1TA34
+    ticker_data: M1TA34.SA
+    name: Meta Platforms Inc (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: TSLA34
+    ticker_profit: TSLA34
+    ticker_data: TSLA34.SA
+    name: Tesla Inc (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: NFLX34
+    ticker_profit: NFLX34
+    ticker_data: NFLX34.SA
+    name: Netflix Inc (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: ORCL34
+    ticker_profit: ORCL34
+    ticker_data: ORCL34.SA
+    name: Oracle Corp (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: TSMC34
+    ticker_profit: TSMC34
+    ticker_data: TSMC34.SA
+    name: Taiwan Semiconductor (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: A1MD34
+    ticker_profit: A1MD34
+    ticker_data: A1MD34.SA
+    name: AMD Inc (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: AVGO34
+    ticker_profit: AVGO34
+    ticker_data: AVGO34.SA
+    name: Broadcom Inc (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: MUTC34
+    ticker_profit: MUTC34
+    ticker_data: MUTC34.SA
+    name: Micron Technology (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: ITLC34
+    ticker_profit: ITLC34
+    ticker_data: ITLC34.SA
+    name: Intel Corp (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: MELI34
+    ticker_profit: MELI34
+    ticker_data: MELI34.SA
+    name: MercadoLibre Inc (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: ROXO34
+    ticker_profit: ROXO34
+    ticker_data: ROXO34.SA
+    name: Nu Holdings / Nubank (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: XPBR31
+    ticker_profit: XPBR31
+    ticker_data: XPBR31.SA
+    name: XP Inc (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: BERK34
+    ticker_profit: BERK34
+    ticker_data: BERK34.SA
+    name: Berkshire Hathaway (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: JPMC34
+    ticker_profit: JPMC34
+    ticker_data: JPMC34.SA
+    name: JPMorgan Chase & Co (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
+  - id: LILY34
+    ticker_profit: LILY34
+    ticker_data: LILY34.SA
+    name: Eli Lilly & Co (BDR)
+    asset_class: br_bdr
+    role: tradable
+    currency: BRL
+    is_proxy: false
+
   # --- Futuros Financeiros B3 (aceitam CSV nativo do ProfitChart em data/manual/<TICKER>.csv) ---
   - id: WINFUT
     ticker_profit: WINFUT

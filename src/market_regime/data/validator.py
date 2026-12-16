@@ -163,7 +163,7 @@ def validate_ohlcv(
     nan_ratio = float(norm[["close", "adj_close"]].isna().any(axis=1).mean())
     if nan_ratio > cfg.max_missing_ratio:
         issues.append(
-            f"Taxa de valores ausentes ({nan_ratio:.1%}) excede limite ({cfg.max_missing_ratio:.1%})."
+            f"Taxa de ausentes ({nan_ratio:.1%}) excede limite ({cfg.max_missing_ratio:.1%})."
         )
 
     # Maior gap de calendário entre pregões

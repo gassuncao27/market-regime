@@ -15,7 +15,7 @@ _BCB_SGS_CDI_URL = (
     "?formato=json&dataInicial={start}&dataFinal={end}"
 )
 
-# Taxas anuais efetivas aproximadas do CDI Brasil por ano calendário (fallback quando BCB 503/offline)
+# Taxas anuais aproximadas do CDI Brasil por ano calendário (fallback quando BCB 503/offline)
 _BR_CDI_ANNUAL_REFERENCE: dict[int, float] = {
     2015: 0.1323,
     2016: 0.1400,

@@ -30,8 +30,66 @@
   let activeReport = null;
   let latestAnalysis = null;
   let activeClassFilter = "all";
+  let signalSort = { key: null, dir: null };
 
   let pollTimer = null;
+
+  const SIGNAL_COLS = [
+    { key: "ticker_profit", label: "ProfitChart", num: false, type: "string" },
+    { key: "direction", label: "Dir.", num: false, type: "string" },
+    { key: "data_source", label: "Fonte", num: false, type: "string" },
+    { key: "last_close", label: "Último", num: true, type: "number" },
+    { key: "suggested_weight", label: "Peso", num: true, type: "number" },
+    { key: "invalidation_price", label: "Invalidação", num: true, type: "number" },
+    { key: "net_median_10d", label: "Med 10d", num: true, type: "number" },
+    { key: "asymmetry_ratio", label: "Assim.", num: true, type: "number" },
+    { key: "q_value", label: "q-FDR", num: true, type: "number" },
+    { key: "fx_corr_60d", label: "FX 60d", num: true, type: "number" },
+    { key: "regime_pt", label: "Regime", num: false, type: "string" },
+  ];
+
+  function toggleSignalSort(colKey) {
+    if (signalSort.key !== colKey) {
+      signalSort = { key: colKey, dir: "desc" };
+    } else if (signalSort.dir === "desc") {
+      signalSort = { key: colKey, dir: "asc" };
+    } else {
+      signalSort = { key: null, dir: null };
+    }
+    if (latestAnalysis) renderSignals(latestAnalysis);
+  }
+
+  function sortSignals(rows) {
+    if (!signalSort.key || !signalSort.dir) return rows;
+    const col = SIGNAL_COLS.find((c) => c.key === signalSort.key);
+    if (!col) return rows;
+    const factor = signalSort.dir === "desc" ? -1 : 1;
+
+    return rows
+      .map((item, idx) => ({ item, idx }))
+      .sort((a, b) => {
+        const va = a.item[col.key];
+        const vb = b.item[col.key];
+        const aMissing =
+          va === null || va === undefined || (col.type === "number" && Number.isNaN(Number(va)));
+        const bMissing =
+          vb === null || vb === undefined || (col.type === "number" && Number.isNaN(Number(vb)));
+
+        if (aMissing && bMissing) return a.idx - b.idx;
+        if (aMissing) return 1;
+        if (bMissing) return -1;
+
+        let cmp = 0;
+        if (col.type === "number") {
+          cmp = Number(va) - Number(vb);
+        } else {
+          cmp = String(va).localeCompare(String(vb), "pt-BR", { sensitivity: "base" });
+        }
+        if (cmp !== 0) return cmp * factor;
+        return a.idx - b.idx;
+      })
+      .map((entry) => entry.item);
+  }
 
   const CLASS_LABELS = {
     br_equity: "Ação BR",
@@ -143,8 +201,8 @@
       }
     }
 
-    const filtered = analysis.operaveis.filter((s) =>
-      matchesClassFilter(s.asset_class, activeClassFilter)
+    const filtered = sortSignals(
+      analysis.operaveis.filter((s) => matchesClassFilter(s.asset_class, activeClassFilter))
     );
 
     if (filtered.length === 0) {
@@ -166,23 +224,39 @@
 
     const thead = document.createElement("thead");
     const headRow = document.createElement("tr");
-    const cols = [
-      { label: "ProfitChart", num: false },
-      { label: "Dir.", num: false },
-      { label: "Fonte", num: false },
-      { label: "Último", num: true },
-      { label: "Peso", num: true },
-      { label: "Invalidação", num: true },
-      { label: "Med 10d", num: true },
-      { label: "Assim.", num: true },
-      { label: "q-FDR", num: true },
-      { label: "FX 60d", num: true },
-      { label: "Regime", num: false },
-    ];
-    cols.forEach((c) => {
+    SIGNAL_COLS.forEach((c) => {
       const th = document.createElement("th");
-      th.textContent = c.label;
-      if (c.num) th.className = "num";
+      const isSorted = signalSort.key === c.key && signalSort.dir !== null;
+      th.className = c.num ? "num th-sortable" : "th-sortable";
+      th.setAttribute(
+        "aria-sort",
+        isSorted ? (signalSort.dir === "desc" ? "descending" : "ascending") : "none"
+      );
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = isSorted ? "th-sort-btn is-sorted" : "th-sort-btn";
+      btn.dataset.sortKey = c.key;
+      btn.title = isSorted
+        ? signalSort.dir === "desc"
+          ? `Ordenado decrescente por ${c.label} — clique para crescente`
+          : `Ordenado crescente por ${c.label} — clique para ordem normal`
+        : `Ordenar por ${c.label} (decrescente)`;
+
+      const lbl = document.createElement("span");
+      lbl.textContent = c.label;
+      const ind = document.createElement("span");
+      ind.className = "sort-ind";
+      ind.setAttribute("aria-hidden", "true");
+      ind.textContent = isSorted ? (signalSort.dir === "desc" ? "↓" : "↑") : "↕";
+
+      if (c.num) {
+        btn.append(ind, lbl);
+      } else {
+        btn.append(lbl, ind);
+      }
+      btn.addEventListener("click", () => toggleSignalSort(c.key));
+      th.appendChild(btn);
       headRow.appendChild(th);
     });
     thead.appendChild(headRow);

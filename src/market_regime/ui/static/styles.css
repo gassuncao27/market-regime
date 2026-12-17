@@ -427,6 +427,55 @@ table.signals-table td.num {
   text-align: right;
 }
 
+table.signals-table th.th-sortable {
+  padding: 0;
+}
+
+.th-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  font-weight: 600;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+table.signals-table th.num .th-sort-btn {
+  justify-content: flex-end;
+}
+
+.th-sort-btn:hover {
+  color: var(--ink);
+}
+
+.th-sort-btn .sort-ind {
+  font-size: 10px;
+  line-height: 1;
+  opacity: 0.25;
+  transition: opacity 0.15s ease;
+}
+
+.th-sort-btn:hover .sort-ind {
+  opacity: 0.65;
+}
+
+.th-sort-btn.is-sorted {
+  color: var(--ink);
+}
+
+.th-sort-btn.is-sorted .sort-ind {
+  opacity: 1;
+}
+
 .tag {
   display: inline-block;
   font-size: 11px;

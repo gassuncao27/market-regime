@@ -163,7 +163,10 @@ def test_ui_serves_static_and_status(tmp_path: Path) -> None:
     assert 'data-class-filter="other"' in r_html.text
 
     assert client.get("/static/styles.css").status_code == 200
-    assert client.get("/static/app.js").status_code == 200
+    r_js = client.get("/static/app.js")
+    assert r_js.status_code == 200
+    assert "toggleSignalSort" in r_js.text
+    assert "sortSignals" in r_js.text
 
     r_status = client.get("/api/status")
     assert r_status.status_code == 200
